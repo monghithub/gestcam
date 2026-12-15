@@ -1,0 +1,262 @@
+"""Plano de fondo limpio y máscara de persona a resolución de salida.
+
+- `MaskBuilder` convierte la confianza del segmentador (a resolución de inferencia) en una
+  máscara de salida suavizada en el tiempo, dilatada y con borde difuminado.
+- `BackgroundModel` da el fondo con el que se sustituye a la persona: un plano capturado
+  (mediana de N fotogramas), una imagen del usuario o, sin ninguno de los dos, el propio
+  fotograma con la persona borrada (inpainting) y desenfocado.
+- La compensación de exposición ajusta ganancia y desplazamiento por canal del plano a la
+  luz actual, medida en las zonas sin persona.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+import numpy.typing as npt
+
+from gestocam.config import BackgroundConfig
+from gestocam.frame import Image
+
+log = logging.getLogger(__name__)
+
+Mask = npt.NDArray[np.float32]
+
+
+@dataclass(slots=True)
+class Masks:
+    """Máscaras y fondo listos para los efectos, todo a resolución de salida."""
+
+    person: Mask  # (H, W) en [0, 1], dilatada y difuminada: zona a sustituir por el fondo
+    tight: Mask  # (H, W) en [0, 1], sin dilatar: silueta para recortar a la persona
+    plate: Image  # (H, W, 3) fondo con la persona ausente, ya compensado de exposición
+    bbox: tuple[int, int, int, int] | None  # x0, y0, x1, y1 de la persona (None si no hay)
+
+
+def mask_bbox(mask: Mask, threshold: float = 0.2, pad: int = 8) -> tuple[int, int, int, int] | None:
+    ys, xs = np.nonzero(mask > threshold)
+    if xs.size == 0:
+        return None
+    h, w = mask.shape
+    x0, x1 = int(np.min(xs)), int(np.max(xs))
+    y0, y1 = int(np.min(ys)), int(np.max(ys))
+    return max(x0 - pad, 0), max(y0 - pad, 0), min(x1 + pad + 1, w), min(y1 + pad + 1, h)
+
+
+class MaskBuilder:
+    def __init__(self, cfg: BackgroundConfig) -> None:
+        self._cfg = cfg
+        self._prev: Mask | None = None
+
+    def reset(self) -> None:
+        self._prev = None
+
+    def build(self, confidence: Mask | None, size: tuple[int, int]) -> tuple[Mask, Mask]:
+        """(dilatada, ajustada) a tamaño `size` = (ancho, alto)."""
+        w, h = size
+        if confidence is None:
+            confidence = (
+                self._prev if self._prev is not None else np.zeros((h, w), dtype=np.float32)
+            )
+        conf = confidence
+        if conf.shape != (h, w):
+            conf = cv2.resize(conf, (w, h), interpolation=cv2.INTER_LINEAR)
+        if self._prev is not None and self._prev.shape == conf.shape and self._cfg.mask_smoothing:
+            k = self._cfg.mask_smoothing
+            conf = cv2.addWeighted(self._prev, k, conf, 1 - k, 0)
+        self._prev = conf
+        # Rampa suave alrededor del umbral en lugar de un corte duro.
+        th = self._cfg.mask_threshold
+        tight = np.clip((conf - (th - 0.15)) / 0.3, 0.0, 1.0).astype(np.float32)
+        person = tight
+        if self._cfg.mask_dilate_px:
+            d = self._cfg.mask_dilate_px * 2 + 1
+            person = cv2.dilate(person, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d)))
+        if self._cfg.mask_feather_px:
+            f = self._cfg.mask_feather_px * 2 + 1
+            person = cv2.GaussianBlur(person, (f, f), 0)
+            tight = cv2.GaussianBlur(tight, (5, 5), 0)
+        return person, tight
+
+
+def median_plate(frames: list[Image]) -> Image:
+    """Mediana por píxel de varios fotogramas: elimina lo que se mueve o aparece poco."""
+    if not frames:
+        raise ValueError("No hay fotogramas para calcular el fondo")
+    stack = np.stack(frames, axis=0)
+    return np.median(stack, axis=0).astype(np.uint8)
+
+
+def fit_exposure(
+    plate: Image, frame: Image, person: Mask, step: int = 8
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float32]]:
+    """Ganancia y desplazamiento por canal tales que frame ≈ gain · plate + bias, medidos en
+    los píxeles sin persona (muestreados cada `step`)."""
+    sel = person[::step, ::step] < 0.05
+    gain = np.ones(3, dtype=np.float32)
+    bias = np.zeros(3, dtype=np.float32)
+    if sel.sum() < 50:
+        return gain, bias
+    p = plate[::step, ::step][sel].astype(np.float32)
+    f = frame[::step, ::step][sel].astype(np.float32)
+    for c in range(3):
+        x, y = p[:, c], f[:, c]
+        var = float(x.var())
+        g = float(((x - x.mean()) * (y - y.mean())).mean() / var) if var > 1.0 else 1.0
+        g = float(np.clip(g, 0.6, 1.6))
+        gain[c] = g
+        bias[c] = float(np.clip(y.mean() - g * x.mean(), -60, 60))
+    return gain, bias
+
+
+def apply_exposure(
+    plate: Image, gain: npt.NDArray[np.float32], bias: npt.NDArray[np.float32]
+) -> Image:
+    lut = np.clip(np.arange(256, dtype=np.float32)[:, None] * gain + bias, 0, 255)
+    lut = lut.astype(np.uint8).T  # (3, 256)
+    channels = [cv2.LUT(plate[:, :, c], lut[c]) for c in range(3)]
+    return cv2.merge(channels)
+
+
+def blur_fill(frame: Image, person: Mask) -> Image:
+    """Fondo sin plano previo: borra a la persona por inpainting a baja resolución y
+    desenfoca. Oculta a la persona aunque el resultado sea un fondo borroso."""
+    h, w = frame.shape[:2]
+    sw, sh = 160, max(2, round(160 * h / w))
+    small = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA)
+    m = (cv2.resize(person, (sw, sh), interpolation=cv2.INTER_AREA) > 0.1).astype(np.uint8)
+    m = cv2.dilate(m, np.ones((5, 5), np.uint8))
+    filled = cv2.inpaint(small, m, 6, cv2.INPAINT_TELEA)
+    filled = cv2.GaussianBlur(filled, (0, 0), 3)
+    return cv2.resize(filled, (w, h), interpolation=cv2.INTER_LINEAR)
+
+
+class PlateCapture:
+    """Captura en curso: cuenta atrás y luego N fotogramas; la mediana se calcula en otro
+    hilo para no detener la emisión de vídeo."""
+
+    def __init__(self, n_frames: int, countdown_s: float, start_t: float) -> None:
+        self.n_frames, self.start_at = n_frames, start_t + countdown_s
+        self.frames: list[Image] = []
+        self.person_fraction: list[float] = []
+        self.result: Image | None = None
+        self._thread: threading.Thread | None = None
+
+    def remaining(self, t: float) -> float:
+        return max(0.0, self.start_at - t)
+
+    @property
+    def collecting(self) -> bool:
+        return self._thread is None
+
+    def feed(self, frame: Image, t: float, person: Mask | None = None) -> None:
+        if not self.collecting or t < self.start_at:
+            return
+        self.frames.append(frame.copy())
+        if person is not None:
+            self.person_fraction.append(float((person > 0.5).mean()))
+        if len(self.frames) >= self.n_frames:
+            self._thread = threading.Thread(target=self._compute, name="bg-median", daemon=True)
+            self._thread.start()
+
+    def _compute(self) -> None:
+        self.result = median_plate(self.frames)
+        self.frames = []
+
+    def wait(self, timeout: float | None = None) -> Image | None:
+        if self._thread is not None:
+            self._thread.join(timeout)
+        return self.result
+
+    @property
+    def done(self) -> bool:
+        return self.result is not None
+
+
+class BackgroundModel:
+    def __init__(self, cfg: BackgroundConfig, size: tuple[int, int]) -> None:
+        self._cfg = cfg
+        self.size = size
+        self._plate: Image | None = None
+        self._gain = np.ones(3, dtype=np.float32)
+        self._bias = np.zeros(3, dtype=np.float32)
+        self.capture: PlateCapture | None = None
+        if cfg.mode == "image":
+            if cfg.image is None:
+                raise ValueError("background.mode es 'image' pero falta background.image")
+            self.set_plate(load_image(cfg.image))
+        elif cfg.mode == "plate" and cfg.saved_plate.expanduser().exists():
+            self.set_plate(load_image(cfg.saved_plate))
+            log.info("Fondo cargado de %s", cfg.saved_plate)
+
+    @property
+    def has_plate(self) -> bool:
+        return self._plate is not None
+
+    def set_plate(self, plate: Image) -> None:
+        w, h = self.size
+        self._plate = fit_cover(plate, w, h)
+        self._gain = np.ones(3, dtype=np.float32)
+        self._bias = np.zeros(3, dtype=np.float32)
+
+    def start_capture(self, t: float, countdown_s: float | None = None) -> PlateCapture:
+        cd = self._cfg.capture_countdown_s if countdown_s is None else countdown_s
+        self.capture = PlateCapture(self._cfg.capture_frames, cd, t)
+        log.info("Captura de fondo: sal de plano; empieza en %.0f s", cd)
+        return self.capture
+
+    def feed_capture(self, frame: Image, t: float, person: Mask | None = None) -> None:
+        cap = self.capture
+        if cap is None:
+            return
+        cap.feed(frame, t, person)
+        if cap.done and cap.result is not None:
+            if cap.person_fraction and max(cap.person_fraction) > 0.03:
+                log.warning(
+                    "Había alguien en plano durante la captura del fondo: puede "
+                    "quedar un rastro. Repite la captura fuera de plano."
+                )
+            self.set_plate(cap.result)
+            self.capture = None
+            log.info("Fondo capturado (%d fotogramas)", self._cfg.capture_frames)
+
+    def plate_for(self, frame: Image, person: Mask) -> Image:
+        if self._plate is None:
+            return blur_fill(frame, person)
+        if self._cfg.exposure_compensation and self._cfg.mode == "plate":
+            gain, bias = fit_exposure(self._plate, frame, person)
+            self._gain = 0.8 * self._gain + 0.2 * gain  # suavizado temporal
+            self._bias = 0.8 * self._bias + 0.2 * bias
+            return apply_exposure(self._plate, self._gain, self._bias)
+        return self._plate
+
+
+def fit_cover(img: Image, w: int, h: int) -> Image:
+    """Escala y recorta para cubrir w x h sin deformar."""
+    ih, iw = img.shape[:2]
+    if (iw, ih) == (w, h):
+        return img
+    s = max(w / iw, h / ih)
+    nw, nh = max(w, round(iw * s)), max(h, round(ih * s))
+    resized = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
+    x0, y0 = (nw - w) // 2, (nh - h) // 2
+    return np.ascontiguousarray(resized[y0 : y0 + h, x0 : x0 + w])
+
+
+def load_image(path: Path) -> Image:
+    img = cv2.imread(str(path.expanduser()), cv2.IMREAD_COLOR)
+    if img is None:
+        raise FileNotFoundError(f"No se pudo leer la imagen {path}")
+    return img
+
+
+def save_image(path: Path, img: Image) -> None:
+    path = path.expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(path), img):
+        raise OSError(f"No se pudo guardar {path}")

@@ -84,6 +84,51 @@ gestures:
     thumbs_up_max_tilt: 35
     # Desviación máxima (grados) de la mano abierta respecto a la vertical.
     open_palm_max_tilt: 40
+background:
+  # plate: fondo capturado (capture-bg o --capture-bg); image: imagen propia; blur: fondo reconstruido y desenfocado (sin captura previa).
+  mode: plate
+  # Imagen de fondo para mode: image.
+  image: null
+  # Dónde guarda `capture-bg --save` el fondo y de dónde se carga.
+  saved_plate: ~/.config/gestocam/background.png
+  # Fotogramas para la mediana.
+  capture_frames: 30
+  # Cuenta atrás para salir de plano.
+  capture_countdown_s: 5.0
+  # Ajustar ganancia y desplazamiento por canal del fondo a la iluminación actual, medida en las zonas sin persona.
+  exposure_compensation: true
+  # Confianza a partir de la cual un píxel es persona.
+  mask_threshold: 0.5
+  # Dilatación de la máscara (px de salida) para no dejar halo.
+  mask_dilate_px: 14
+  # Suavizado del borde de la máscara.
+  mask_feather_px: 15
+  # Suavizado temporal de la máscara (0 = ninguno).
+  mask_smoothing: 0.5
+effects:
+  # Gesto -> efecto de desaparición. Quitar una línea desactiva el efecto.
+  vanish:
+    two_fingers_forehead: fade
+    palms_together: fade
+    v_sign: fade
+    open_palm: fade
+  # Gesto -> reacción (no cambia la presencia).
+  reactions: {}
+  # Gesto para reaparecer. null = el mismo con el que se desapareció.
+  return_gesture: null
+  # Efecto de reaparición. null = el de salida, invertido.
+  return_effect: null
+  # Reaparecer solo tras estos segundos (null = nunca).
+  auto_return_s: null
+  # Parámetros por efecto, p. ej. {stardust: {duration_s: 2.0}}.
+  params: {}
+performance:
+  # Bajar la resolución de inferencia (nunca la de salida) si no se llega a tiempo, y recuperarla cuando sobre margen.
+  adaptive: true
+  # Tiempo objetivo de procesado por fotograma.
+  budget_ms: 30.0
+  # Escalones de resolución de inferencia, de mayor a menor.
+  inference_heights: [480, 384, 320, 256]
 stats:
   # Cada cuánto se registran estadísticas.
   interval_s: 2.0

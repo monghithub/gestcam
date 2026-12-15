@@ -1,4 +1,4 @@
-"""Procesador principal: inferencia -> gestos -> (efectos, hito d) -> imagen de salida."""
+"""Procesador principal: inferencia -> gestos -> efectos -> imagen de salida."""
 
 from __future__ import annotations
 
@@ -7,19 +7,32 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
+import cv2
+
+from gestocam.background import BackgroundModel, MaskBuilder, Masks, mask_bbox
 from gestocam.config import AppConfig, GesturesConfig
+from gestocam.effects.manager import EffectManager, Presence
 from gestocam.frame import Frame, Image
-from gestocam.gestures.classifier import Classification, GestureClassifier
+from gestocam.gestures.classifier import Classification, GestureClassifier, Match
 from gestocam.gestures.state_machine import GestureEvent, GestureStateMachine
 from gestocam.overlay import draw_overlay
-from gestocam.pipeline import PassthroughProcessor
-from gestocam.vision.types import Observation
+from gestocam.vision.types import FloatArray, Observation
 
 log = logging.getLogger(__name__)
 
 
 class Inference(Protocol):
-    def run(self, img: Image, t: float, timings: dict[str, float] | None = None) -> Observation: ...
+    def run(
+        self,
+        img: Image,
+        t: float,
+        timings: dict[str, float] | None = None,
+        want_mask: bool = False,
+    ) -> Observation: ...
+
+    def segment_last(self, timings: dict[str, float] | None = None) -> FloatArray | None: ...
+
+    def report(self, process_s: float, dt: float) -> None: ...
 
     def close(self) -> None: ...
 
@@ -42,6 +55,14 @@ class GestureEngine:
         return cls, self.state.update(cls.gesture, obs.t, cls.match)
 
 
+def anchor_px(
+    match: Match | None, aspect: float, size: tuple[int, int]
+) -> tuple[float, float] | None:
+    if match is None:
+        return None
+    return float(match.anchor[0]) / aspect * size[0], float(match.anchor[1]) * size[1]
+
+
 class VisionProcessor:
     def __init__(
         self,
@@ -52,34 +73,105 @@ class VisionProcessor:
     ) -> None:
         self._cfg = cfg
         self._inference = inference
-        self._base = PassthroughProcessor(cfg.output)
-        self.engine = GestureEngine(cfg.gestures)
+        self.size = (cfg.output.width, cfg.output.height)
+        self.effects = EffectManager(cfg.effects, self.size)
+        # Solo se evalúan los gestos que tienen algo asignado.
+        enabled = [g for g in cfg.gestures.enabled if g in self.effects.gestures]
+        self.engine = GestureEngine(cfg.gestures.model_copy(update={"enabled": enabled}))
+        self.background = BackgroundModel(cfg.background, self.size)
+        self.masks = MaskBuilder(cfg.background)
         self._overlay = overlay
         self._on_event = on_event
         self.events: list[GestureEvent] = []
+        self._last_t: float | None = None
+        self._capture_requested = False
+
+    def request_background_capture(self) -> None:
+        self._capture_requested = True
 
     def process(self, frame: Frame) -> Image:
-        obs = self._inference.run(frame.image, frame.t_capture, frame.timings)
+        t_start = time.perf_counter()
+        t = frame.t_capture
+        dt = 0.0 if self._last_t is None else min(max(t - self._last_t, 0.0), 0.2)
+        self._last_t = t
+        if self._capture_requested:
+            self.background.start_capture(t)
+            self._capture_requested = False
+        capturing = self.background.capture is not None
+
+        want_mask = self.effects.needs_mask or self.engine.state.current is not None or capturing
+        obs = self._inference.run(frame.image, t, frame.timings, want_mask=want_mask)
         t0 = time.perf_counter()
         cls, event = self.engine.update(obs)
         frame.timings["gestures"] = time.perf_counter() - t0
         if event is not None:
             log.info("Gesto confirmado: %s", event.gesture)
             self.events.append(event)
+            self.effects.on_gesture(event.gesture, anchor_px(cls.match, obs.aspect, self.size))
             if self._on_event is not None:
                 self._on_event(event)
-        img = self._base.process(frame)
+
+        img = frame.image
+        if (img.shape[1], img.shape[0]) != self.size:
+            img = cv2.resize(img, self.size, interpolation=cv2.INTER_AREA)
+
+        t1 = time.perf_counter()
+        masks: Masks | None = None
+        person = None
+        if self.effects.needs_mask or capturing:
+            conf = obs.person_mask
+            if conf is None:
+                conf = self._inference.segment_last(frame.timings)
+            person, tight = self.masks.build(conf, self.size)
+            if self.effects.needs_mask:
+                plate = self.background.plate_for(img, person)
+                masks = Masks(person, tight, plate, mask_bbox(person, 0.01, pad=2))
+        else:
+            self.masks.reset()
+        if capturing:
+            self.background.feed_capture(img, t, person)
+
+        out = self.effects.render(dt, img, masks, obs)
+        frame.timings["effects"] = time.perf_counter() - t1
+
+        cap = self.background.capture
+        if cap is not None and cap.remaining(t) > 0:
+            out = out.copy()
+            cv2.putText(
+                out,
+                f"Sal de plano: {cap.remaining(t):.0f}",
+                (16, out.shape[0] - 24),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1.0,
+                (255, 255, 255),
+                2,
+                cv2.LINE_AA,
+            )
+        if self._cfg.output.mirror:
+            out = cv2.flip(out, 1)
         if self._overlay:
-            img = img.copy()
+            out = out.copy() if out is img else out
             draw_overlay(
-                img,
+                out,
                 obs,
                 cls,
                 self.engine.state,
                 self._cfg.output.mirror,
                 self._cfg.gestures.thresholds.forehead_offset,
             )
-        return img
+            if self.effects.state is not Presence.PRESENTE:
+                cv2.putText(
+                    out,
+                    self.effects.state.value,
+                    (16, 112),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (0, 170, 255),
+                    2,
+                    cv2.LINE_AA,
+                )
+        self._inference.report(time.perf_counter() - t_start, dt)
+        return out
 
     def close(self) -> None:
         self._inference.close()

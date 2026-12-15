@@ -20,6 +20,8 @@ HEADER = """\
 
 
 def _scalar(value: Any) -> str:
+    if isinstance(value, Path):
+        value = str(value)
     return (
         yaml.safe_dump(value, default_flow_style=True, allow_unicode=True)
         .strip()
@@ -37,6 +39,8 @@ def render(model: BaseModel, indent: int = 0) -> list[str]:
         if isinstance(value, BaseModel):
             lines.append(f"{pad}{name}:")
             lines.extend(render(value, indent + 1))
+        elif isinstance(value, dict) and not value:
+            lines.append(f"{pad}{name}: {{}}")
         elif isinstance(value, dict):
             lines.append(f"{pad}{name}:")
             lines.extend(f"{pad}  {k}: {_scalar(v)}" for k, v in value.items())

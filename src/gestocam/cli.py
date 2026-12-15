@@ -55,6 +55,12 @@ def run(
     vision: Annotated[
         bool, typer.Option(help="Detectar gestos (--no-vision: paso directo sin modelos).")
     ] = True,
+    capture_bg: Annotated[
+        bool, typer.Option("--capture-bg", help="Capturar el fondo al arrancar (solo en memoria).")
+    ] = False,
+    background: Annotated[
+        Path | None, typer.Option(help="Imagen de fondo propia (background.mode: image).")
+    ] = None,
     camera: Annotated[str | None, typer.Option(help="Webcam (índice o ruta).")] = None,
     device: Annotated[str | None, typer.Option(help="Dispositivo v4l2loopback de salida.")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
@@ -66,13 +72,31 @@ def run(
         cfg.camera.device = int(camera) if camera.isdigit() else camera
     if device is not None:
         cfg.output.device = device
+    if background is not None:
+        cfg.background.mode, cfg.background.image = "image", background
 
     processor: Processor
+    on_key = None
     if vision:
         from gestocam.engine import VisionProcessor
         from gestocam.vision.inference import VisionInference
 
-        processor = VisionProcessor(cfg, VisionInference(cfg.vision), overlay=overlay)
+        vision_proc = VisionProcessor(
+            cfg, VisionInference(cfg.vision, cfg.performance), overlay=overlay
+        )
+        if capture_bg:
+            vision_proc.request_background_capture()
+        elif cfg.background.mode == "plate" and not vision_proc.background.has_plate:
+            log.warning(
+                "No hay fondo capturado: se usará un fondo desenfocado. Captúralo con "
+                "`gestocam capture-bg`, con --capture-bg o pulsando 'b' en la vista previa."
+            )
+
+        def on_key(key: int) -> None:
+            if key == ord("b"):
+                vision_proc.request_background_capture()
+
+        processor = vision_proc
     else:
         processor = PassthroughProcessor(cfg.output)
 
@@ -98,6 +122,7 @@ def run(
         fps=cfg.output.fps,
         stats=Stats(cfg.stats.interval_s, enabled=stats),
         preview=preview,
+        on_key=on_key,
     )
 
     def _on_signal(signum: int, _frame: FrameType | None) -> None:
@@ -108,6 +133,71 @@ def run(
     signal.signal(signal.SIGTERM, _on_signal)
     pipeline.run()
     log.info("Cerrado limpio: %d fotogramas publicados", pipeline.output.sent)
+
+
+@app.command("capture-bg")
+def capture_bg_cmd(
+    output: Annotated[
+        Path | None, typer.Option(help="Dónde guardar el fondo (por defecto, el de la config).")
+    ] = None,
+    frames: Annotated[int | None, typer.Option(help="Fotogramas para la mediana.")] = None,
+    countdown: Annotated[float | None, typer.Option(help="Cuenta atrás (s).")] = None,
+    config: Annotated[Path | None, typer.Option(help="Fichero YAML de configuración.")] = None,
+    camera: Annotated[str | None, typer.Option(help="Webcam (índice o ruta).")] = None,
+    preview: Annotated[bool, typer.Option(help="Mostrar la cámara durante la captura.")] = True,
+) -> None:
+    """Captura el fondo vacío (mediana de N fotogramas tras una cuenta atrás) y lo guarda
+    para que `run` lo use. Ejecutar esta orden es pedir explícitamente guardarlo en disco."""
+    import time
+
+    import cv2
+
+    from gestocam.background import PlateCapture, save_image
+
+    _setup_logging(False)
+    cfg = load_config(config)
+    if camera is not None:
+        cfg.camera.device = int(camera) if camera.isdigit() else camera
+    target = output or cfg.background.saved_plate
+    source = CameraSource(cfg.camera)
+    cap = PlateCapture(
+        frames or cfg.background.capture_frames,
+        cfg.background.capture_countdown_s if countdown is None else countdown,
+        time.perf_counter(),
+    )
+    try:
+        while not cap.done:
+            img = source.read()
+            if img is None:
+                raise typer.Exit(1)
+            now = time.perf_counter()
+            if cap.collecting:
+                cap.feed(img, now)
+            else:
+                cap.wait()
+            if preview:
+                view = img.copy()
+                rem = cap.remaining(now)
+                text = f"Sal de plano: {rem:.0f}" if rem > 0 else "Capturando..."
+                cv2.putText(
+                    view,
+                    text,
+                    (16, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    1.0,
+                    (255, 255, 255),
+                    2,
+                    cv2.LINE_AA,
+                )
+                cv2.imshow("GestoCam - fondo", view)
+                cv2.waitKey(1)
+    finally:
+        source.release()
+        if preview:
+            cv2.destroyAllWindows()
+    assert cap.result is not None
+    save_image(target, cap.result)
+    log.info("Fondo guardado en %s", target)
 
 
 @app.command()

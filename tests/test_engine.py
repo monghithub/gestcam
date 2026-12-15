@@ -16,10 +16,26 @@ class FakeInference:
         self.obs = obs
         self.closed = False
 
-    def run(self, img: Image, t: float, timings: dict[str, float] | None = None) -> Observation:
+    def run(
+        self,
+        img: Image,
+        t: float,
+        timings: dict[str, float] | None = None,
+        want_mask: bool = False,
+    ) -> Observation:
         if timings is not None:
             timings["hands"] = 0.001
-        return Observation(self.obs.aspect, self.obs.hands, self.obs.face, t=t)
+        mask = None
+        if want_mask:
+            mask = np.zeros(img.shape[:2], dtype=np.float32)
+            mask[img.shape[0] // 4 :, img.shape[1] // 3 : 2 * img.shape[1] // 3] = 1.0
+        return Observation(self.obs.aspect, self.obs.hands, self.obs.face, t=t, person_mask=mask)
+
+    def segment_last(self, timings: dict[str, float] | None = None) -> np.ndarray | None:
+        return None
+
+    def report(self, process_s: float, dt: float) -> None:
+        self.reports = getattr(self, "reports", 0) + 1
 
     def close(self) -> None:
         self.closed = True
@@ -65,3 +81,45 @@ def test_timings_recorded() -> None:
     proc.process(frame)
     assert {"hands", "gestures"} <= frame.timings.keys()
     json.dumps(frame.timings)
+
+
+def test_vanish_and_return_end_to_end(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from gestocam.effects.manager import Presence
+
+    _, obs = synthetic.scenarios()["v_sign_chest"]
+    cfg = _cfg()
+    cfg.background.saved_plate = tmp_path / "none.png"
+    cfg.effects.vanish = {"v_sign": "fade"}
+    cfg.effects.reactions = {}
+    cfg.gestures.cooldown_s = 0.5
+    inf = FakeInference(obs)
+    proc = VisionProcessor(cfg, inf)
+    img = np.zeros((360, 640, 3), dtype=np.uint8)
+    img[90:, 213:426] = (0, 0, 255)  # «persona» roja donde la FakeInference pone la máscara
+    states = []
+    for i in range(200):
+        inf.obs = obs if (i < 60 or i >= 90) else Observation(obs.aspect)  # suelta y repite
+        out = proc.process(Frame(img, i, i / 30))
+        states.append(proc.effects.state)
+        if proc.effects.state is Presence.AUSENTE and states.count(Presence.AUSENTE) == 1:
+            assert out[120:, 120:200, 2].mean() < 100  # la persona ya no se ve
+    assert Presence.AUSENTE in states and Presence.APARECIENDO in states
+    assert states[-1] is Presence.PRESENTE
+    assert inf.reports == 200
+
+
+def test_background_capture_request(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    cfg = _cfg(mirror=True)
+    cfg.background.saved_plate = tmp_path / "none.png"
+    cfg.background.capture_frames = 3
+    cfg.background.capture_countdown_s = 0.1
+    proc = VisionProcessor(cfg, FakeInference(Observation(16 / 9)))
+    proc.request_background_capture()
+    img = np.full((180, 320, 3), 50, dtype=np.uint8)
+    first = proc.process(Frame(img, 0, 0.0))
+    assert first[150:, :, :].max() == 255  # texto de cuenta atrás
+    for i in range(1, 60):
+        proc.process(Frame(img, i, i / 30))
+        if proc.background.capture is not None:
+            proc.background.capture.wait(5)
+    assert proc.background.has_plate

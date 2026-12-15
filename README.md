@@ -5,8 +5,8 @@ de mano en tiempo real y aplica efectos de desaparición inspirados en el anime.
 publica como una cámara llamada **GestoCam**, que se puede elegir en Microsoft Teams (cliente web
 en Chrome/Edge), Zoom y Google Meet. Todo se procesa en local y solo con CPU.
 
-> Estado: hito (b). Se detectan y confirman los gestos; los efectos visuales llegan en los
-> hitos (c) y (d) (ver `PROMPT.md`).
+> Estado: hito (c). Gestos, fondo limpio y desaparición básica (fundido). Los efectos
+> anime llegan en el hito (d) (ver `PROMPT.md`).
 
 ## Instalación
 
@@ -48,6 +48,21 @@ uv run gestocam run --no-vision                            # paso directo, sin m
 
 La mano debe estar quieta: al gesticular hablando no se dispara nada. Tras un gesto hay 2 s de
 enfriamiento. Umbrales y tiempos se ajustan en la sección `gestures` de la configuración.
+
+### Fondo limpio
+
+Para desaparecer hace falta saber qué hay detrás de ti:
+
+```bash
+uv run gestocam capture-bg          # cuenta atrás de 5 s: sal de plano; se guarda en
+                                    # ~/.config/gestocam/background.png
+uv run gestocam run --capture-bg    # o capturarlo al arrancar, solo en memoria
+uv run gestocam run --background foto.jpg   # o usar una imagen propia
+```
+
+En la vista previa, la tecla `b` repite la captura. Sin fondo capturado, la persona se
+sustituye por un fondo reconstruido y desenfocado. La iluminación del fondo se ajusta sola
+a la luz actual (ganancia y desplazamiento por canal).
 
 ### Probar con grabaciones propias
 

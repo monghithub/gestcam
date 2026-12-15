@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Protocol
 
 import cv2
@@ -151,8 +152,10 @@ class Pipeline:
         fps: float,
         stats: Stats,
         preview: bool = False,
+        on_key: Callable[[int], None] | None = None,
     ) -> None:
         self.stop_event = threading.Event()
+        self._on_key = on_key
         self._source, self._sink, self._stats, self._preview = source, sink, stats, preview
         self._processor = processor
         self._captured: LatestSlot[Frame] = LatestSlot()
@@ -206,3 +209,5 @@ class Pipeline:
         key = cv2.waitKey(15) & 0xFF
         if key in (ord("q"), 27):
             self.stop()
+        elif key != 0xFF and self._on_key is not None:
+            self._on_key(key)

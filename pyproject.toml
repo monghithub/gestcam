@@ -49,6 +49,8 @@ strict = true
 mypy_path = "src"
 packages = ["gestocam"]
 plugins = ["pydantic.mypy"]
+# cv2 no está tipado: devolver directamente su resultado no es un error.
+warn_return_any = false
 
 # Los stubs de OpenCV (y MediaPipe, sin tipos) devuelven arrays sin dtype concreto; tratamos cv2 como no tipado.
 [[tool.mypy.overrides]]

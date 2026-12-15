@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -168,6 +168,96 @@ class GesturesConfig(_Strict):
     thresholds: GestureThresholds = Field(default_factory=GestureThresholds)
 
 
+class BackgroundConfig(_Strict):
+    """Plano de fondo limpio que sustituye a la persona al desaparecer."""
+
+    mode: Literal["plate", "image", "blur"] = Field(
+        "plate",
+        description="plate: fondo capturado (capture-bg o --capture-bg); image: "
+        "imagen propia; blur: fondo reconstruido y desenfocado (sin captura previa).",
+    )
+    image: Path | None = Field(None, description="Imagen de fondo para mode: image.")
+    saved_plate: Path = Field(
+        Path("~/.config/gestocam/background.png"),
+        description="Dónde guarda `capture-bg --save` el fondo y de dónde se carga.",
+    )
+    capture_frames: int = Field(30, ge=1, le=120, description="Fotogramas para la mediana.")
+    capture_countdown_s: float = Field(5.0, ge=0, description="Cuenta atrás para salir de plano.")
+    exposure_compensation: bool = Field(
+        True,
+        description="Ajustar ganancia y desplazamiento por canal del fondo a la "
+        "iluminación actual, medida en las zonas sin persona.",
+    )
+    mask_threshold: float = Field(
+        0.5,
+        gt=0,
+        lt=1,
+        description="Confianza a partir de la cual un píxel es persona.",
+    )
+    mask_dilate_px: int = Field(
+        14,
+        ge=0,
+        description="Dilatación de la máscara (px de salida) para no dejar halo.",
+    )
+    mask_feather_px: int = Field(15, ge=0, description="Suavizado del borde de la máscara.")
+    mask_smoothing: float = Field(
+        0.5,
+        ge=0,
+        lt=1,
+        description="Suavizado temporal de la máscara (0 = ninguno).",
+    )
+
+
+DEFAULT_VANISH: dict[GestureName, str] = {
+    "two_fingers_forehead": "fade",
+    "palms_together": "fade",
+    "v_sign": "fade",
+    "open_palm": "fade",
+}
+DEFAULT_REACTIONS: dict[GestureName, str] = {}
+
+
+class EffectsConfig(_Strict):
+    vanish: dict[GestureName, str] = Field(
+        default_factory=lambda: dict(DEFAULT_VANISH),
+        description="Gesto -> efecto de desaparición. Quitar una línea desactiva el efecto.",
+    )
+    reactions: dict[GestureName, str] = Field(
+        default_factory=lambda: dict(DEFAULT_REACTIONS),
+        description="Gesto -> reacción (no cambia la presencia).",
+    )
+    return_gesture: GestureName | None = Field(
+        None,
+        description="Gesto para reaparecer. null = el mismo con el que se desapareció.",
+    )
+    return_effect: str | None = Field(
+        None,
+        description="Efecto de reaparición. null = el de salida, invertido.",
+    )
+    auto_return_s: float | None = Field(
+        None,
+        gt=0,
+        description="Reaparecer solo tras estos segundos (null = nunca).",
+    )
+    params: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Parámetros por efecto, p. ej. {stardust: {duration_s: 2.0}}.",
+    )
+
+
+class PerformanceConfig(_Strict):
+    adaptive: bool = Field(
+        True,
+        description="Bajar la resolución de inferencia (nunca la de salida) si no se "
+        "llega a tiempo, y recuperarla cuando sobre margen.",
+    )
+    budget_ms: float = Field(30.0, gt=0, description="Tiempo objetivo de procesado por fotograma.")
+    inference_heights: list[int] = Field(
+        default_factory=lambda: [480, 384, 320, 256],
+        description="Escalones de resolución de inferencia, de mayor a menor.",
+    )
+
+
 class StatsConfig(_Strict):
     interval_s: float = Field(2.0, gt=0, description="Cada cuánto se registran estadísticas.")
 
@@ -177,6 +267,9 @@ class AppConfig(_Strict):
     output: OutputConfig = Field(default_factory=OutputConfig)
     vision: VisionConfig = Field(default_factory=VisionConfig)
     gestures: GesturesConfig = Field(default_factory=GesturesConfig)
+    background: BackgroundConfig = Field(default_factory=BackgroundConfig)
+    effects: EffectsConfig = Field(default_factory=EffectsConfig)
+    performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
     stats: StatsConfig = Field(default_factory=StatsConfig)
 
 
