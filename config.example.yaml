@@ -1,0 +1,20 @@
+# Configuración de GestoCam. Cópiala a ~/.config/gestocam/config.yaml y ajústala.
+# Todos los campos son opcionales: los que faltan toman el valor por defecto mostrado.
+
+camera:
+  device: 0            # índice o ruta (/dev/video0) de la webcam
+  width: 1280
+  height: 720
+  fps: 30
+  mjpg: true           # pedir MJPG (necesario en muchas webcams para 720p a 30 FPS)
+
+output:
+  device: /dev/video10 # cámara virtual creada por scripts/install_ubuntu.sh
+  width: 1280          # debe ser par
+  height: 720          # debe ser par
+  fps: 30
+  pixel_format: yu12   # yu12 (I420) o yuyv
+  mirror: false        # voltear horizontalmente lo que ven los demás
+
+stats:
+  interval_s: 2.0      # periodo de los registros de --stats
