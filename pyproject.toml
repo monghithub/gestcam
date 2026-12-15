@@ -7,11 +7,12 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
     "numpy>=1.26",
-    "opencv-python>=4.9",
     "pydantic>=2.6",
     "pyyaml>=6.0",
     "typer>=0.12",
     "psutil>=5.9",
+    "mediapipe>=0.10.14",
+    "opencv-contrib-python>=4.9",
 ]
 
 [project.scripts]
@@ -49,9 +50,9 @@ mypy_path = "src"
 packages = ["gestocam"]
 plugins = ["pydantic.mypy"]
 
-# Los stubs de OpenCV devuelven arrays sin dtype concreto; tratamos cv2 como no tipado.
+# Los stubs de OpenCV (y MediaPipe, sin tipos) devuelven arrays sin dtype concreto; tratamos cv2 como no tipado.
 [[tool.mypy.overrides]]
-module = ["cv2", "cv2.*"]
+module = ["cv2", "cv2.*", "mediapipe", "mediapipe.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 

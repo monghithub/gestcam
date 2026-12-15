@@ -5,8 +5,8 @@ de mano en tiempo real y aplica efectos de desaparición inspirados en el anime.
 publica como una cámara llamada **GestoCam**, que se puede elegir en Microsoft Teams (cliente web
 en Chrome/Edge), Zoom y Google Meet. Todo se procesa en local y solo con CPU.
 
-> Estado: hito (a), paso directo de la webcam a la cámara virtual. Los gestos y efectos llegan
-> en los siguientes hitos (ver `PROMPT.md`).
+> Estado: hito (b). Se detectan y confirman los gestos; los efectos visuales llegan en los
+> hitos (c) y (d) (ver `PROMPT.md`).
 
 ## Instalación
 
@@ -16,6 +16,9 @@ sudo scripts/install_ubuntu.sh
 
 # 2. Aplicación (Python 3.11+)
 uv sync            # o: python -m venv .venv && .venv/bin/pip install -e .
+
+# 3. Modelos de MediaPipe (única descarga; se verifica su SHA-256)
+uv run scripts/fetch_models.py
 ```
 
 Si Secure Boot está activado, el script explica cómo registrar la clave del módulo.
@@ -28,7 +31,34 @@ uv run gestocam run --preview --stats   # con vista previa y métricas
 uv run gestocam run --dry-run --stats   # sin cámara virtual
 uv run gestocam run --input demo.mp4 --dry-run --preview   # sin webcam
 uv run gestocam run --camera /dev/video2                   # elegir otra webcam
+uv run gestocam run --preview --overlay --dry-run          # ver landmarks y gesto en curso
+uv run gestocam run --no-vision                            # paso directo, sin modelos
 ```
+
+### Gestos
+
+| Gesto | Cómo hacerlo | Mantener |
+|---|---|---|
+| `two_fingers_forehead` | Índice y corazón estirados y juntos, yemas en la frente | 0,8 s |
+| `v_sign` | Índice y corazón separados, resto cerrados, lejos de la cara | 0,8 s |
+| `palms_together` | Palmas pegadas delante del pecho, dedos arriba | 0,5 s |
+| `thumbs_up` | Puño con el pulgar hacia arriba | 0,6 s |
+| `open_palm` | Mano abierta, palma a la cámara, vertical | 1,0 s |
+| `heart_hands` | Índices unidos arriba y pulgares abajo | 0,6 s |
+
+La mano debe estar quieta: al gesticular hablando no se dispara nada. Tras un gesto hay 2 s de
+enfriamiento. Umbrales y tiempos se ajustan en la sección `gestures` de la configuración.
+
+### Probar con grabaciones propias
+
+```bash
+uv run gestocam record recordings/gestos.mp4 --seconds 40   # graba la webcam (con cuenta atrás)
+uv run gestocam analyze recordings/gestos.mp4               # tramos reconocidos y eventos
+uv run gestocam run --input recordings/gestos.mp4 --dry-run --preview --overlay
+```
+
+`record` es la única orden que guarda imágenes de la cámara, y solo en el fichero indicado.
+`recordings/` está excluida de git.
 
 `Ctrl+C` cierra limpiamente: libera la webcam y el dispositivo virtual.
 
@@ -39,7 +69,8 @@ antes de arrancar GestoCam, recarga la página.
 ## Configuración
 
 Copia `config.example.yaml` a `~/.config/gestocam/config.yaml`. Todos los campos son opcionales
-y se validan al arrancar.
+y se validan al arrancar. El ejemplo se genera con `scripts/gen_config_example.py` e incluye la
+explicación de cada umbral.
 
 ## Desarrollo
 
@@ -54,4 +85,6 @@ uv run mypy
 - La salida a v4l2loopback se hace con `ioctl` y `write()` directamente (`src/gestocam/output.py`)
   en lugar de `pyvirtualcam`, porque esa librería es GPL-2.0 y el proyecto solo admite
   dependencias con licencia permisiva.
+- MediaPipe arrastra `opencv-contrib-python`; el proyecto depende de ese paquete (Apache-2.0)
+  en lugar de `opencv-python` para no tener dos copias de `cv2` en conflicto.
 - Formatos publicados: `yu12` (I420, por defecto) o `yuyv`, ambos BT.601 en rango de vídeo.

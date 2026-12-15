@@ -31,6 +31,12 @@ class Processor(Protocol):
     def process(self, frame: Frame) -> Image: ...
 
 
+def _close(obj: object) -> None:
+    close = getattr(obj, "close", None)
+    if callable(close):
+        close()
+
+
 class PassthroughProcessor:
     """Paso directo (hito a): ajusta tamaño y espejo, sin efectos."""
 
@@ -74,8 +80,9 @@ class ProcessThread(threading.Thread):
                 t0 = time.perf_counter()
                 img = self._processor.process(frame)
                 dt = time.perf_counter() - t0
+                for stage, seconds in frame.timings.items():
+                    self._stats.add(stage, seconds)
                 self._stats.add("process", dt)
-                self._stats.add("capture", frame.timings.get("capture", 0.0))
                 self._stats.tick("process")
                 self._out.put(
                     Frame(img, frame.index, frame.t_capture, {**frame.timings, "process": dt})
@@ -147,6 +154,7 @@ class Pipeline:
     ) -> None:
         self.stop_event = threading.Event()
         self._source, self._sink, self._stats, self._preview = source, sink, stats, preview
+        self._processor = processor
         self._captured: LatestSlot[Frame] = LatestSlot()
         self._processed: LatestSlot[Frame] = LatestSlot()
         self.capture = CaptureThread(source, self._captured, self.stop_event)
@@ -184,6 +192,7 @@ class Pipeline:
                 t.join(timeout=2.0)
             self._source.release()
             self._sink.close()
+            _close(self._processor)
             if self._preview:
                 cv2.destroyAllWindows()
         for err in (self.process.error, self.output.error):

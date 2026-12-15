@@ -39,6 +39,135 @@ class OutputConfig(_Strict):
     mirror: bool = Field(False, description="Voltear horizontalmente la salida.")
 
 
+class VisionConfig(_Strict):
+    """Inferencia de MediaPipe."""
+
+    models_dir: Path | None = Field(None, description="Por defecto, models/ del repositorio.")
+    inference_height: int = Field(
+        480, ge=120, description="Alto de la copia reducida sobre la que se infiere."
+    )
+    num_hands: int = Field(2, ge=1, le=2)
+    min_hand_detection: float = Field(0.6, ge=0, le=1)
+    min_hand_presence: float = Field(0.6, ge=0, le=1)
+    min_hand_tracking: float = Field(0.5, ge=0, le=1)
+    min_face_detection: float = Field(0.5, ge=0, le=1)
+    face_every: int = Field(2, ge=1, description="Detectar la cara cada N fotogramas.")
+
+
+GestureName = Literal[
+    "two_fingers_forehead", "palms_together", "v_sign", "open_palm", "thumbs_up", "heart_hands"
+]
+ALL_GESTURES: tuple[GestureName, ...] = (
+    "palms_together",
+    "heart_hands",
+    "two_fingers_forehead",
+    "v_sign",
+    "thumbs_up",
+    "open_palm",
+)
+
+
+DEFAULT_HOLD_S: dict[GestureName, float] = {
+    "two_fingers_forehead": 0.8,
+    "palms_together": 0.5,
+    "v_sign": 0.8,
+    "open_palm": 1.0,
+    "thumbs_up": 0.6,
+    "heart_hands": 0.6,
+}
+
+
+class GestureThresholds(_Strict):
+    """Umbrales geométricos. Las distancias se miden en unidades del tamaño de la mano
+    (muñeca a nudillo del dedo corazón) salvo las que indican «cara» (ancho de la cara)."""
+
+    finger_extended_ratio: float = Field(
+        0.90,
+        description="Rectitud mínima (distancia nudillo-yema / longitud del dedo) para "
+        "considerar un dedo extendido. 1 = recto.",
+    )
+    finger_folded_ratio: float = Field(
+        0.65,
+        description="Rectitud por debajo de la cual el dedo está plegado. Entre ambos "
+        "umbrales el dedo no cuenta ni como extendido ni como plegado.",
+    )
+    thumb_extended_angle: float = Field(140, description="Ángulo mínimo en MCP e IP del pulgar.")
+    fingers_together_max: float = Field(
+        0.35,
+        description="Distancia máxima entre yemas de índice y corazón para «juntos».",
+    )
+    v_spread_min: float = Field(
+        0.45,
+        description="Distancia mínima entre yemas de índice y corazón para el signo V.",
+    )
+    forehead_near_max: float = Field(
+        0.6,
+        description="Distancia máxima yemas-frente para tocar la frente, en anchos de cara.",
+    )
+    forehead_far_min: float = Field(
+        0.9,
+        description="Distancia mínima yemas-frente del signo V, en anchos de cara.",
+    )
+    forehead_offset: float = Field(
+        0.7,
+        description="Frente = punto medio de los ojos + factor · (ojos - boca).",
+    )
+    palms_wrist_max: float = Field(0.9, description="Distancia máxima entre muñecas (palmas).")
+    palms_tips_max: float = Field(0.5, description="Distancia máxima entre yemas del corazón.")
+    palms_single_width_max: float = Field(
+        0.5,
+        description="Palmas juntas vistas como una sola mano: ancho máximo de la palma "
+        "(nudillo del índice a nudillo del meñique). Una mano abierta de frente mide ~0,65.",
+    )
+    fingers_closed_gap_max: float = Field(
+        0.35,
+        description="Separación media máxima entre yemas vecinas para «dedos juntos».",
+    )
+    open_palm_width_min: float = Field(
+        0.5,
+        description="Ancho mínimo de la palma para «mano abierta» (palma hacia la cámara).",
+    )
+    heart_tips_max: float = Field(
+        0.5,
+        description="Distancia máxima entre yemas de índices y entre yemas de pulgares.",
+    )
+    thumbs_up_max_tilt: float = Field(
+        35,
+        description="Desviación máxima (grados) del pulgar respecto a la vertical.",
+    )
+    open_palm_max_tilt: float = Field(
+        40,
+        description="Desviación máxima (grados) de la mano abierta respecto a la vertical.",
+    )
+
+
+class GesturesConfig(_Strict):
+    enabled: list[GestureName] = Field(default_factory=lambda: list(ALL_GESTURES))
+    priority: list[GestureName] = Field(
+        default_factory=lambda: list(ALL_GESTURES),
+        description="Si varios gestos coinciden en un fotograma, gana el primero de la lista.",
+    )
+    hold_s: dict[GestureName, float] = Field(
+        default_factory=lambda: dict(DEFAULT_HOLD_S),
+        description="Tiempo de mantenimiento (s) para confirmar cada gesto.",
+    )
+    min_frames: int = Field(5, ge=1, description="Fotogramas consecutivos mínimos (histéresis).")
+    grace_frames: int = Field(
+        2,
+        ge=0,
+        description="Fotogramas sin el gesto tolerados sin reiniciar el mantenimiento.",
+    )
+    cooldown_s: float = Field(2.0, ge=0, description="Enfriamiento tras disparar un gesto.")
+    max_speed: float = Field(
+        2.5,
+        gt=0,
+        description="Velocidad máxima de la mano (tamaños de mano por segundo, "
+        "media de ~0,25 s) para confirmar un gesto. Al gesticular hablando se superan 4/s; "
+        "un gesto sostenido queda por debajo de 1/s.",
+    )
+    thresholds: GestureThresholds = Field(default_factory=GestureThresholds)
+
+
 class StatsConfig(_Strict):
     interval_s: float = Field(2.0, gt=0, description="Cada cuánto se registran estadísticas.")
 
@@ -46,6 +175,8 @@ class StatsConfig(_Strict):
 class AppConfig(_Strict):
     camera: CameraConfig = Field(default_factory=CameraConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
+    vision: VisionConfig = Field(default_factory=VisionConfig)
+    gestures: GesturesConfig = Field(default_factory=GesturesConfig)
     stats: StatsConfig = Field(default_factory=StatsConfig)
 
 

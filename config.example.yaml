@@ -1,20 +1,89 @@
 # Configuración de GestoCam. Cópiala a ~/.config/gestocam/config.yaml y ajústala.
-# Todos los campos son opcionales: los que faltan toman el valor por defecto mostrado.
+# Todos los campos son opcionales: los que falten toman el valor mostrado.
+# Fichero generado por scripts/gen_config_example.py: no lo edites a mano.
 
 camera:
-  device: 0            # índice o ruta (/dev/video0) de la webcam
+  # Índice (0) o ruta (/dev/video0) de la webcam.
+  device: 0
   width: 1280
   height: 720
   fps: 30
-  mjpg: true           # pedir MJPG (necesario en muchas webcams para 720p a 30 FPS)
-
+  # Pedir MJPG a la webcam si lo soporta.
+  mjpg: true
 output:
-  device: /dev/video10 # cámara virtual creada por scripts/install_ubuntu.sh
-  width: 1280          # debe ser par
-  height: 720          # debe ser par
+  device: /dev/video10
+  width: 1280
+  height: 720
   fps: 30
-  pixel_format: yu12   # yu12 (I420) o yuyv
-  mirror: false        # voltear horizontalmente lo que ven los demás
-
+  # Formato publicado: yu12 (I420) o yuyv.
+  pixel_format: yu12
+  # Voltear horizontalmente la salida.
+  mirror: false
+vision:
+  # Por defecto, models/ del repositorio.
+  models_dir: null
+  # Alto de la copia reducida sobre la que se infiere.
+  inference_height: 480
+  num_hands: 2
+  min_hand_detection: 0.6
+  min_hand_presence: 0.6
+  min_hand_tracking: 0.5
+  min_face_detection: 0.5
+  # Detectar la cara cada N fotogramas.
+  face_every: 2
+gestures:
+  enabled: [palms_together, heart_hands, two_fingers_forehead, v_sign, thumbs_up, open_palm]
+  # Si varios gestos coinciden en un fotograma, gana el primero de la lista.
+  priority: [palms_together, heart_hands, two_fingers_forehead, v_sign, thumbs_up, open_palm]
+  # Tiempo de mantenimiento (s) para confirmar cada gesto.
+  hold_s:
+    two_fingers_forehead: 0.8
+    palms_together: 0.5
+    v_sign: 0.8
+    open_palm: 1.0
+    thumbs_up: 0.6
+    heart_hands: 0.6
+  # Fotogramas consecutivos mínimos (histéresis).
+  min_frames: 5
+  # Fotogramas sin el gesto tolerados sin reiniciar el mantenimiento.
+  grace_frames: 2
+  # Enfriamiento tras disparar un gesto.
+  cooldown_s: 2.0
+  # Velocidad máxima de la mano (tamaños de mano por segundo, media de ~0,25 s) para confirmar un gesto. Al gesticular hablando se superan 4/s; un gesto sostenido queda por debajo de 1/s.
+  max_speed: 2.5
+  thresholds:
+    # Rectitud mínima (distancia nudillo-yema / longitud del dedo) para considerar un dedo extendido. 1 = recto.
+    finger_extended_ratio: 0.9
+    # Rectitud por debajo de la cual el dedo está plegado. Entre ambos umbrales el dedo no cuenta ni como extendido ni como plegado.
+    finger_folded_ratio: 0.65
+    # Ángulo mínimo en MCP e IP del pulgar.
+    thumb_extended_angle: 140
+    # Distancia máxima entre yemas de índice y corazón para «juntos».
+    fingers_together_max: 0.35
+    # Distancia mínima entre yemas de índice y corazón para el signo V.
+    v_spread_min: 0.45
+    # Distancia máxima yemas-frente para tocar la frente, en anchos de cara.
+    forehead_near_max: 0.6
+    # Distancia mínima yemas-frente del signo V, en anchos de cara.
+    forehead_far_min: 0.9
+    # Frente = punto medio de los ojos + factor · (ojos - boca).
+    forehead_offset: 0.7
+    # Distancia máxima entre muñecas (palmas).
+    palms_wrist_max: 0.9
+    # Distancia máxima entre yemas del corazón.
+    palms_tips_max: 0.5
+    # Palmas juntas vistas como una sola mano: ancho máximo de la palma (nudillo del índice a nudillo del meñique). Una mano abierta de frente mide ~0,65.
+    palms_single_width_max: 0.5
+    # Separación media máxima entre yemas vecinas para «dedos juntos».
+    fingers_closed_gap_max: 0.35
+    # Ancho mínimo de la palma para «mano abierta» (palma hacia la cámara).
+    open_palm_width_min: 0.5
+    # Distancia máxima entre yemas de índices y entre yemas de pulgares.
+    heart_tips_max: 0.5
+    # Desviación máxima (grados) del pulgar respecto a la vertical.
+    thumbs_up_max_tilt: 35
+    # Desviación máxima (grados) de la mano abierta respecto a la vertical.
+    open_palm_max_tilt: 40
 stats:
-  interval_s: 2.0      # periodo de los registros de --stats
+  # Cada cuánto se registran estadísticas.
+  interval_s: 2.0

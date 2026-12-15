@@ -59,3 +59,15 @@ def test_explicit_missing_path_errors(tmp_path: Path) -> None:
 def test_example_config_is_valid() -> None:
     example = Path(__file__).parent.parent / "config.example.yaml"
     assert load_config(example) == AppConfig()
+
+
+def test_example_config_is_up_to_date() -> None:
+    import importlib.util
+
+    root = Path(__file__).parent.parent
+    spec = importlib.util.spec_from_file_location("gen", root / "scripts/gen_config_example.py")
+    assert spec and spec.loader
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    expected = gen.HEADER + "\n" + "\n".join(gen.render(AppConfig())) + "\n"
+    assert (root / "config.example.yaml").read_text(encoding="utf-8") == expected
