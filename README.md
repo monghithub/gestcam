@@ -5,8 +5,7 @@ de mano en tiempo real y aplica efectos de desaparición inspirados en el anime.
 publica como una cámara llamada **GestoCam**, que se puede elegir en Microsoft Teams (cliente web
 en Chrome/Edge), Zoom y Google Meet. Todo se procesa en local y solo con CPU.
 
-> Estado: hito (c). Gestos, fondo limpio y desaparición básica (fundido). Los efectos
-> anime llegan en el hito (d) (ver `PROMPT.md`).
+> Estado: hito (d). Gestos, fondo limpio y los efectos de desaparición y reacciones.
 
 ## Instalación
 
@@ -35,19 +34,23 @@ uv run gestocam run --preview --overlay --dry-run          # ver landmarks y ges
 uv run gestocam run --no-vision                            # paso directo, sin modelos
 ```
 
-### Gestos
+### Gestos y efectos
 
-| Gesto | Cómo hacerlo | Mantener |
-|---|---|---|
-| `two_fingers_forehead` | Índice y corazón estirados y juntos, yemas en la frente | 0,8 s |
-| `v_sign` | Índice y corazón separados, resto cerrados, lejos de la cara | 0,8 s |
-| `palms_together` | Palmas pegadas delante del pecho, dedos arriba | 0,5 s |
-| `thumbs_up` | Puño con el pulgar hacia arriba | 0,6 s |
-| `open_palm` | Mano abierta, palma a la cámara, vertical | 1,0 s |
-| `heart_hands` | Índices unidos arriba y pulgares abajo | 0,6 s |
+| Gesto | Cómo hacerlo | Mantener | Efecto |
+|---|---|---|---|
+| `two_fingers_forehead` | Índice y corazón estirados y juntos, yemas en la frente | 0,8 s | Traslación instantánea: línea de luz y líneas de velocidad |
+| `palms_together` | Palmas pegadas delante del pecho, dedos arriba | 0,5 s | Kawarimi: nube de humo y queda un tronco |
+| `v_sign` | Índice y corazón separados, resto cerrados, lejos de la cara | 0,8 s | Polvo de estrellas: te disgregas en partículas ámbar |
+| `open_palm` | Mano abierta, palma a la cámara, vertical | 1,0 s | Capa de invisibilidad con reflejo de cristal |
+| `thumbs_up` | Puño con el pulgar hacia arriba | 0,6 s | Confeti (no te hace desaparecer) |
+| `heart_hands` | Índices unidos arriba y pulgares abajo | 0,6 s | Corazones (no te hace desaparecer) |
+
+Para volver, repite el mismo gesto (configurable con `effects.return_gesture`); el efecto se
+reproduce al revés. `effects.auto_return_s` te hace volver solo pasado un tiempo.
 
 La mano debe estar quieta: al gesticular hablando no se dispara nada. Tras un gesto hay 2 s de
-enfriamiento. Umbrales y tiempos se ajustan en la sección `gestures` de la configuración.
+enfriamiento. Umbrales y tiempos se ajustan en la sección `gestures` de la configuración; la
+asignación gesto → efecto y la duración de cada efecto, en `effects`.
 
 ### Fondo limpio
 
@@ -63,6 +66,16 @@ uv run gestocam run --background foto.jpg   # o usar una imagen propia
 En la vista previa, la tecla `b` repite la captura. Sin fondo capturado, la persona se
 sustituye por un fondo reconstruido y desenfocado. La iluminación del fondo se ajusta sola
 a la luz actual (ganancia y desplazamiento por canal).
+
+### Vídeo de demostración sin cámara
+
+```bash
+uv run gestocam run --record-test demo.mp4                       # escena sintética
+uv run gestocam run --record-test demo.mp4 --input mi_video.mp4  # sobre un vídeo real
+```
+
+Genera un vídeo con cada efecto (salir, ausente, volver) y las reacciones, e imprime el coste
+de render de cada uno.
 
 ### Probar con grabaciones propias
 

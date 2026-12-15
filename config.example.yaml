@@ -108,12 +108,14 @@ background:
 effects:
   # Gesto -> efecto de desaparición. Quitar una línea desactiva el efecto.
   vanish:
-    two_fingers_forehead: fade
-    palms_together: fade
-    v_sign: fade
-    open_palm: fade
+    two_fingers_forehead: instant_transmission
+    palms_together: kawarimi
+    v_sign: stardust
+    open_palm: cloak
   # Gesto -> reacción (no cambia la presencia).
-  reactions: {}
+  reactions:
+    thumbs_up: confetti
+    heart_hands: hearts
   # Gesto para reaparecer. null = el mismo con el que se desapareció.
   return_gesture: null
   # Efecto de reaparición. null = el de salida, invertido.

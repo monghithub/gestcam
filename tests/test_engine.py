@@ -58,7 +58,7 @@ def test_event_fired_and_reported() -> None:
     assert [e.gesture for e in got] == ["v_sign"]
     assert proc.events == got
     assert out[-1].shape == (180, 320, 3)
-    assert not out[-1].any()  # sin overlay, la imagen no se toca
+    assert not out[0].any()  # sin overlay y antes del gesto, la imagen no se toca
 
 
 def test_overlay_draws_something() -> None:

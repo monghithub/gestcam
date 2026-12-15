@@ -38,6 +38,10 @@ def test_blend_and_helpers() -> None:
     np.testing.assert_array_equal(blend(frame, plate, masks.person, (5, 5, 5, 5)), frame)
     light = np.full((H, W, 3), 300.0, dtype=np.float32)
     assert add_light(frame, light).min() == 255
+    # Una capa parcial anclada en (0, 0) no se confunde con una capa completa.
+    part = add_light(frame, np.full((10, 20, 3), 300.0, np.float32), offset=(0, 0))
+    assert part[:10, :20].min() == 255
+    np.testing.assert_array_equal(part[10:, 20:], frame[10:, 20:])
     assert expand_roi((10, 10, 20, 20), 15, (W, H)) == (0, 0, 35, 35)
     assert glow(np.ones((5, 5), np.float32), 1).max() > 1
 
@@ -71,10 +75,16 @@ def test_every_effect_runs_both_directions(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(n for n, c in REGISTRY.items() if c.kind == "vanish"))
 def test_vanish_effects_hide_and_restore_person(name: str) -> None:
-    out = run(REGISTRY[name](), Direction.OUT)
-    assert person_visibility(out[0]) > 0.6, "al empezar, la persona aún se ve"
+    # El tronco de Kawarimi es marrón y la medida de «persona» es el rojo: sin sustituto.
+    params = {"substitute": "none"} if name == "kawarimi" else {}
+    frame, _, masks = scene()
+    eff = create_effect(name, params)
+    run(eff, Direction.OUT)
+    assert person_visibility(eff.render(0.0, frame, masks, None)) > 0.95, "u=0: intacta"
+    out = run(create_effect(name, params), Direction.OUT)
+    assert person_visibility(out[1]) > 0.3, "al empezar, la persona aún se ve"
     assert person_visibility(out[-1]) < 0.1, "al terminar, la persona ha desaparecido"
-    back = run(REGISTRY[name](), Direction.IN)
+    back = run(create_effect(name, params), Direction.IN)
     assert person_visibility(back[0]) < 0.1
     assert person_visibility(back[-1]) > 0.6
 

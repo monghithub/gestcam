@@ -117,18 +117,21 @@ def full_roi(img: Image) -> ROI:
 def blend(
     base: Image, top: Image, alpha: Mask, roi: ROI | None = None, strength: float = 1.0
 ) -> Image:
-    """base · (1 - alpha) + top · alpha, calculado solo dentro de `roi`. Devuelve una copia."""
+    """base · (1 - alpha) + top · alpha, calculado solo dentro de `roi` (con
+    cv2.blendLinear, varias veces más rápido que NumPy). Devuelve una copia."""
     out = base.copy()
     x0, y0, x1, y1 = roi or full_roi(base)
     if x1 <= x0 or y1 <= y0 or strength <= 0:
         return out
-    a = alpha[y0:y1, x0:x1]
+    a = np.ascontiguousarray(alpha[y0:y1, x0:x1], dtype=np.float32)
     if strength != 1.0:
-        a = a * strength
-    a3 = a[:, :, None]
-    b = base[y0:y1, x0:x1].astype(np.float32)
-    t = top[y0:y1, x0:x1].astype(np.float32)
-    out[y0:y1, x0:x1] = np.clip(b + (t - b) * a3, 0, 255).astype(np.uint8)
+        a = a * np.float32(strength)
+    out[y0:y1, x0:x1] = cv2.blendLinear(
+        np.ascontiguousarray(top[y0:y1, x0:x1]),
+        np.ascontiguousarray(base[y0:y1, x0:x1]),
+        a,
+        np.float32(1.0) - a,
+    )
     return out
 
 
@@ -136,12 +139,25 @@ def hide_person(frame: Image, masks: Masks, amount: float = 1.0) -> Image:
     return blend(frame, masks.plate, masks.person, masks.bbox, amount)
 
 
-def add_light(img: Image, light: npt.NDArray[np.float32], roi: ROI | None = None) -> Image:
-    """Suma aditiva de una capa de luz (H, W, 3) en float, saturando."""
+def add_light(
+    img: Image,
+    light: npt.NDArray[np.float32],
+    roi: ROI | None = None,
+    offset: tuple[int, int] | None = None,
+) -> Image:
+    """Suma aditiva y saturada de una capa de luz en float. Con `offset`, la capa cubre solo
+    la región que empieza en (x, y) = offset; sin él, cubre toda la imagen (y se suma solo
+    dentro de `roi`)."""
     out = img.copy()
-    x0, y0, x1, y1 = roi or full_roi(img)
-    region = out[y0:y1, x0:x1].astype(np.float32) + light[y0:y1, x0:x1]
-    out[y0:y1, x0:x1] = np.clip(region, 0, 255).astype(np.uint8)
+    if offset is not None:
+        ox, oy = offset
+        lh, lw = light.shape[:2]
+        x0, y0, x1, y1 = ox, oy, ox + lw, oy + lh
+        layer = light
+    else:
+        x0, y0, x1, y1 = roi or full_roi(img)
+        layer = light[y0:y1, x0:x1]
+    out[y0:y1, x0:x1] = cv2.add(out[y0:y1, x0:x1], cv2.convertScaleAbs(layer))
     return out
 
 

@@ -6,9 +6,24 @@ from __future__ import annotations
 from typing import Any
 
 from gestocam.effects.base import Effect
+from gestocam.effects.cloak import Cloak
 from gestocam.effects.fade import Fade
+from gestocam.effects.instant_transmission import InstantTransmission
+from gestocam.effects.kawarimi import Kawarimi
+from gestocam.effects.reactions import Confetti, Hearts
+from gestocam.effects.stardust import Stardust
 
-_EFFECTS: tuple[type[Effect], ...] = (Fade,)
+# fmt: off
+_EFFECTS: tuple[type[Effect], ...] = (
+    Fade,
+    InstantTransmission,
+    Kawarimi,
+    Stardust,
+    Cloak,
+    Confetti,
+    Hearts,
+)
+# fmt: on
 
 REGISTRY: dict[str, type[Effect]] = {cls.name: cls for cls in _EFFECTS}
 

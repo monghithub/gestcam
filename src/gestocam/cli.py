@@ -61,6 +61,13 @@ def run(
     background: Annotated[
         Path | None, typer.Option(help="Imagen de fondo propia (background.mode: image).")
     ] = None,
+    record_test: Annotated[
+        Path | None,
+        typer.Option(
+            help="Generar un vídeo de demostración de cada efecto y salir (sin "
+            "cámara: escena sintética, o el vídeo de --input)."
+        ),
+    ] = None,
     camera: Annotated[str | None, typer.Option(help="Webcam (índice o ruta).")] = None,
     device: Annotated[str | None, typer.Option(help="Dispositivo v4l2loopback de salida.")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
@@ -74,6 +81,13 @@ def run(
         cfg.output.device = device
     if background is not None:
         cfg.background.mode, cfg.background.image = "image", background
+    if record_test is not None:
+        from gestocam.demo import record_test as do_record_test
+
+        report = do_record_test(cfg, record_test, input)
+        typer.echo(f"Vídeo de demostración: {record_test}")
+        typer.echo(report.summary())
+        return
 
     processor: Processor
     on_key = None

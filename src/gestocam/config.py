@@ -209,12 +209,12 @@ class BackgroundConfig(_Strict):
 
 
 DEFAULT_VANISH: dict[GestureName, str] = {
-    "two_fingers_forehead": "fade",
-    "palms_together": "fade",
-    "v_sign": "fade",
-    "open_palm": "fade",
+    "two_fingers_forehead": "instant_transmission",
+    "palms_together": "kawarimi",
+    "v_sign": "stardust",
+    "open_palm": "cloak",
 }
-DEFAULT_REACTIONS: dict[GestureName, str] = {}
+DEFAULT_REACTIONS: dict[GestureName, str] = {"thumbs_up": "confetti", "heart_hands": "hearts"}
 
 
 class EffectsConfig(_Strict):

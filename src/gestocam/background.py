@@ -56,16 +56,20 @@ class MaskBuilder:
     def reset(self) -> None:
         self._prev = None
 
+    WORK_SCALE = 0.25  # la máscara del segmentador no tiene más detalle: se procesa a 1/4
+
     def build(self, confidence: Mask | None, size: tuple[int, int]) -> tuple[Mask, Mask]:
         """(dilatada, ajustada) a tamaño `size` = (ancho, alto)."""
         w, h = size
+        s = self.WORK_SCALE
+        ww, wh = max(8, round(w * s)), max(8, round(h * s))
         if confidence is None:
             confidence = (
-                self._prev if self._prev is not None else np.zeros((h, w), dtype=np.float32)
+                self._prev if self._prev is not None else np.zeros((wh, ww), dtype=np.float32)
             )
         conf = confidence
-        if conf.shape != (h, w):
-            conf = cv2.resize(conf, (w, h), interpolation=cv2.INTER_LINEAR)
+        if conf.shape != (wh, ww):
+            conf = cv2.resize(conf, (ww, wh), interpolation=cv2.INTER_AREA)
         if self._prev is not None and self._prev.shape == conf.shape and self._cfg.mask_smoothing:
             k = self._cfg.mask_smoothing
             conf = cv2.addWeighted(self._prev, k, conf, 1 - k, 0)
@@ -74,14 +78,17 @@ class MaskBuilder:
         th = self._cfg.mask_threshold
         tight = np.clip((conf - (th - 0.15)) / 0.3, 0.0, 1.0).astype(np.float32)
         person = tight
-        if self._cfg.mask_dilate_px:
-            d = self._cfg.mask_dilate_px * 2 + 1
+        dil = round(self._cfg.mask_dilate_px * s)
+        if dil:
+            d = dil * 2 + 1
             person = cv2.dilate(person, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d)))
-        if self._cfg.mask_feather_px:
-            f = self._cfg.mask_feather_px * 2 + 1
-            person = cv2.GaussianBlur(person, (f, f), 0)
-            tight = cv2.GaussianBlur(tight, (5, 5), 0)
-        return person, tight
+        fea = self._cfg.mask_feather_px * s
+        if fea > 0:
+            person = cv2.GaussianBlur(person, (0, 0), max(fea / 2, 0.5))
+        up = cv2.INTER_LINEAR
+        return cv2.resize(person, (w, h), interpolation=up), cv2.resize(
+            tight, (w, h), interpolation=up
+        )
 
 
 def median_plate(frames: list[Image]) -> Image:
