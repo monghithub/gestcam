@@ -83,3 +83,23 @@ def test_real_inference_on_blank_frame() -> None:
     assert obs.hands == [] and obs.face is None and obs2.hands == []
     assert obs.aspect == pytest.approx(16 / 9)
     assert {"prep", "hands", "face"} <= timings.keys()
+
+
+def test_adaptive_resolution_degrades_and_recovers() -> None:
+    from gestocam.config import PerformanceConfig
+    from gestocam.vision.inference import AdaptiveResolution
+
+    ar = AdaptiveResolution(480, PerformanceConfig(budget_ms=30))
+    assert (ar.height, ar.hands_every) == (480, 1)
+    for _ in range(200):  # 2 s por escalón a 40 ms: baja hasta el último recurso
+        ar.report(40.0, 0.033)
+    assert ar.height == 256 and ar.hands_every == 2
+    for _ in range(1000):
+        ar.report(5.0, 0.033)
+    assert ar.height == 480 and ar.hands_every == 1
+    off = AdaptiveResolution(480, PerformanceConfig(adaptive=False))
+    for _ in range(200):
+        off.report(100.0, 0.033)
+    assert off.height == 480
+    custom = AdaptiveResolution(300, PerformanceConfig())
+    assert custom.steps == [300, 256]  # nunca por encima de la altura configurada

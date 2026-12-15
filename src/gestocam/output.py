@@ -125,6 +125,10 @@ class NullSink:
         pass
 
 
+class DeviceBusyError(RuntimeError):
+    """El dispositivo v4l2loopback no ofrece la capacidad de salida."""
+
+
 class V4L2LoopbackSink:
     """Publica fotogramas BGR en un dispositivo v4l2loopback."""
 
@@ -140,10 +144,13 @@ class V4L2LoopbackSink:
         try:
             self._check_output(device)
             fcntl.ioctl(self._fd, VIDIOC_S_FMT, bytearray(pack_format(width, height, fmt)))
+            self._expected = frame_size(width, height, fmt)[1]
+            # Publicar ya un fotograma: v4l2loopback 0.12 se queda bloqueado si un emisor
+            # fija el formato y se cierra sin haber escrito nada.
+            os.write(self._fd, bytes(self._blank()))
         except Exception:
             os.close(self._fd)
             raise
-        self._expected = frame_size(width, height, fmt)[1]
         log.info("Cámara virtual %s lista: %dx%d %s", device, width, height, fmt.upper())
 
     def _check_output(self, device: str) -> None:
@@ -152,8 +159,19 @@ class V4L2LoopbackSink:
         driver = bytes(buf[:16]).split(b"\0")[0].decode(errors="replace")
         caps, device_caps = struct.unpack_from("<II", buf, 84)
         effective = device_caps if caps & V4L2_CAP_DEVICE_CAPS else caps
-        if driver != "v4l2 loopback" and not effective & V4L2_CAP_VIDEO_OUTPUT:
+        if effective & V4L2_CAP_VIDEO_OUTPUT:
+            return
+        if driver != "v4l2 loopback":
             raise RuntimeError(f"{device} ({driver}) no es un dispositivo de salida v4l2loopback")
+        raise DeviceBusyError(
+            f"{device} no acepta emisores ahora mismo: otra aplicación ya publica en él o el "
+            "módulo se ha quedado bloqueado. Cierra lo que lo use y, si sigue igual, recarga "
+            "el módulo: sudo modprobe -r v4l2loopback && sudo modprobe v4l2loopback "
+            "(ver docs/solucion-problemas.md)"
+        )
+
+    def _blank(self) -> Image:
+        return convert(np.zeros((self.height, self.width, 3), np.uint8), self.fmt)
 
     def send(self, img: Image) -> None:
         if img.shape[1] != self.width or img.shape[0] != self.height:

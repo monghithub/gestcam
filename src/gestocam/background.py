@@ -131,16 +131,21 @@ def apply_exposure(
 
 
 def blur_fill(frame: Image, person: Mask) -> Image:
-    """Fondo sin plano previo: borra a la persona por inpainting a baja resolución y
-    desenfoca. Oculta a la persona aunque el resultado sea un fondo borroso."""
+    """Fondo sin plano previo: rellena la zona de la persona con el entorno por convolución
+    normalizada (media ponderada de los píxeles sin persona) a baja resolución, y desenfoca.
+    Oculta a la persona aunque el resultado sea un fondo borroso. ~2 ms a 720p."""
     h, w = frame.shape[:2]
-    sw, sh = 160, max(2, round(160 * h / w))
-    small = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA)
-    m = (cv2.resize(person, (sw, sh), interpolation=cv2.INTER_AREA) > 0.1).astype(np.uint8)
-    m = cv2.dilate(m, np.ones((5, 5), np.uint8))
-    filled = cv2.inpaint(small, m, 6, cv2.INPAINT_TELEA)
-    filled = cv2.GaussianBlur(filled, (0, 0), 3)
-    return cv2.resize(filled, (w, h), interpolation=cv2.INTER_LINEAR)
+    sw, sh = 128, max(2, round(128 * h / w))
+    small = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32)
+    keep = 1.0 - np.clip(cv2.resize(person, (sw, sh), interpolation=cv2.INTER_AREA) * 1.5, 0, 1)
+    num = cv2.GaussianBlur(small * keep[:, :, None], (0, 0), 8)
+    den = cv2.GaussianBlur(keep, (0, 0), 8)[:, :, None]
+    filled = num / np.maximum(den, 1e-3)
+    mixed = small * keep[:, :, None] + filled * (1.0 - keep[:, :, None])
+    mixed = cv2.GaussianBlur(mixed, (0, 0), 2)
+    return cv2.resize(
+        np.clip(mixed, 0, 255).astype(np.uint8), (w, h), interpolation=cv2.INTER_LINEAR
+    )
 
 
 class PlateCapture:

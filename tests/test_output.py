@@ -88,6 +88,44 @@ def test_v4l2_sink_rejects_odd_size() -> None:
         V4L2LoopbackSink("/dev/null", 641, 480, "yu12")
 
 
+def test_v4l2_sink_reports_blocked_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import struct
+
+    from gestocam import output
+
+    def fake_ioctl(fd: int, req: int, buf: bytearray) -> int:
+        buf[:13] = b"v4l2 loopback"
+        struct.pack_into("<II", buf, 84, 0x85200000, 0x05200000)  # sin CAPTURE ni OUTPUT
+        return 0
+
+    monkeypatch.setattr(output.fcntl, "ioctl", fake_ioctl)
+    with pytest.raises(output.DeviceBusyError, match="modprobe"):
+        V4L2LoopbackSink("/dev/null", 640, 480, "yu12")
+
+
+def test_v4l2_sink_writes_blank_frame_on_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import struct
+
+    from gestocam import output
+
+    def fake_ioctl(fd: int, req: int, buf: bytearray) -> int:
+        if req == output.VIDIOC_QUERYCAP:
+            buf[:13] = b"v4l2 loopback"
+            struct.pack_into("<II", buf, 84, 0x85200002, 0x05200002)
+        return 0
+
+    monkeypatch.setattr(output.fcntl, "ioctl", fake_ioctl)
+    dev = tmp_path / "video10"
+    dev.write_bytes(b"")
+    sink = V4L2LoopbackSink(str(dev), 64, 48, "yu12")
+    assert dev.stat().st_size == 64 * 48 * 3 // 2  # un fotograma negro nada más abrir
+    sink.send(np.zeros((48, 64, 3), np.uint8))
+    sink.close()
+    assert dev.stat().st_size == 2 * 64 * 48 * 3 // 2
+
+
 def test_v4l2_sink_rejects_non_v4l2_device(tmp_path: Path) -> None:
     f = tmp_path / "plain"
     f.write_bytes(b"")

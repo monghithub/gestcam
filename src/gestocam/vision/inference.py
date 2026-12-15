@@ -19,7 +19,7 @@ from gestocam.vision.face import FaceTracker
 from gestocam.vision.hands import HandTracker
 from gestocam.vision.models import default_models_dir, model_path
 from gestocam.vision.segmentation import PersonSegmenter
-from gestocam.vision.types import Face, FloatArray, Observation
+from gestocam.vision.types import Face, FloatArray, Hand, Observation
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +47,12 @@ class AdaptiveResolution:
 
     @property
     def height(self) -> int:
-        return self.steps[self.level]
+        return self.steps[min(self.level, len(self.steps) - 1)]
+
+    @property
+    def hands_every(self) -> int:
+        """Último recurso, tras la resolución mínima: detectar manos 1 de cada 2 fotogramas."""
+        return 2 if self.level >= len(self.steps) else 1
 
     def report(self, process_ms: float, dt: float) -> None:
         if not self._cfg.adaptive:
@@ -55,7 +60,7 @@ class AdaptiveResolution:
         self._ema_ms = process_ms if self._ema_ms is None else 0.9 * self._ema_ms + 0.1 * process_ms
         self._since_change += dt
         budget = self._cfg.budget_ms
-        if self._since_change >= 1.0 and self._ema_ms > budget and self.level < len(self.steps) - 1:
+        if self._since_change >= 1.0 and self._ema_ms > budget and self.level < len(self.steps):
             self._change(+1)
         elif self._since_change >= 3.0 and self._ema_ms < 0.6 * budget and self.level > 0:
             self._change(-1)
@@ -64,8 +69,9 @@ class AdaptiveResolution:
         self.level += step
         self._since_change = 0.0
         log.info(
-            "Resolución de inferencia: %dp (procesado medio %.1f ms)",
+            "Resolución de inferencia: %dp, manos cada %d fotograma(s) (procesado medio %.1f ms)",
             self.height,
+            self.hands_every,
             self._ema_ms or 0.0,
         )
 
@@ -87,6 +93,7 @@ class VisionInference:
         self._count = 0
         self._last_ts = -1
         self._last_face: Face | None = None
+        self._last_hands: list[Hand] | None = None
         self._last_image: tuple[mp.Image, int] | None = None
 
     def _timestamp(self, t: float) -> int:
@@ -111,7 +118,9 @@ class VisionInference:
         ts = self._timestamp(t)
         self._last_image = (mp_img, ts)
         t1 = time.perf_counter()
-        hands = self.hands.detect(mp_img, ts)
+        if self._count % self.resolution.hands_every == 0 or self._last_hands is None:
+            self._last_hands = self.hands.detect(mp_img, ts)
+        hands = self._last_hands
         t2 = time.perf_counter()
         if self._count % self._cfg.face_every == 0:
             self._last_face = self.face.detect(mp_img, ts)

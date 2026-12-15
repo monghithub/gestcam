@@ -5,7 +5,6 @@ de mano en tiempo real y aplica efectos de desaparición inspirados en el anime.
 publica como una cámara llamada **GestoCam**, que se puede elegir en Microsoft Teams (cliente web
 en Chrome/Edge), Zoom y Google Meet. Todo se procesa en local y solo con CPU.
 
-> Estado: hito (d). Gestos, fondo limpio y los efectos de desaparición y reacciones.
 
 ## Instalación
 
@@ -99,6 +98,21 @@ antes de arrancar GestoCam, recarga la página.
 Copia `config.example.yaml` a `~/.config/gestocam/config.yaml`. Todos los campos son opcionales
 y se validan al arrancar. El ejemplo se genera con `scripts/gen_config_example.py` e incluye la
 explicación de cada umbral.
+
+## Documentación
+
+- [Arquitectura](docs/arquitectura.md): hilos, estados, decisiones y rendimiento medido.
+- [Añadir un efecto](docs/anadir-efecto.md): un módulo y una línea de registro.
+- [Solución de problemas](docs/solucion-problemas.md): cámara, gestos, fondo, rendimiento.
+- [Ideas](docs/ideas.md): mejoras fuera del alcance actual.
+
+## Rendimiento
+
+Con `--stats` se registran cada 5 s los FPS, la latencia media y p95 de cada etapa y el uso de
+CPU. En el portátil de desarrollo (solo CPU, 720p): 30 FPS publicados, ~35 ms de latencia
+captura→salida sin efectos y 41-67 ms (p95 ≤ 100 ms) durante los efectos. Si el procesado
+supera el presupuesto, la resolución de inferencia baja (480p → 256p) y, como último recurso,
+las manos se detectan uno de cada dos fotogramas; la resolución de salida no cambia.
 
 ## Desarrollo
 

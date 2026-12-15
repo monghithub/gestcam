@@ -125,9 +125,13 @@ def run(
                 cfg.output.device, cfg.output.width, cfg.output.height, cfg.output.pixel_format
             )
         )
-    except Exception:
+    except (OSError, RuntimeError) as exc:
         source.release()
-        raise
+        close = getattr(processor, "close", None)
+        if close is not None:
+            close()
+        log.error("No se puede abrir la cámara virtual: %s", exc)
+        raise typer.Exit(1) from exc
 
     pipeline = Pipeline(
         source,
