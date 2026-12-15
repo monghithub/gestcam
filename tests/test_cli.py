@@ -2,6 +2,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 from typer.testing import CliRunner
 
 from gestocam.cli import app
@@ -36,7 +37,7 @@ def test_run_with_vision(tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
 
 
-def test_missing_output_device_fails(tmp_path: Path) -> None:
+def test_missing_output_device_fails(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     res = runner.invoke(
         app,
         [
@@ -48,8 +49,8 @@ def test_missing_output_device_fails(tmp_path: Path) -> None:
             str(tmp_path / "video77"),
         ],
     )
-    assert res.exit_code != 0
-    assert isinstance(res.exception, FileNotFoundError)
+    assert res.exit_code == 1  # error claro, sin traza
+    assert "install_ubuntu" in caplog.text
 
 
 def test_analyze_reports_and_dumps(tmp_path: Path) -> None:
