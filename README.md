@@ -21,7 +21,34 @@ uv run scripts/fetch_models.py
 
 Si Secure Boot está activado, el script explica cómo registrar la clave del módulo.
 
-## Uso
+## Consola web
+
+La forma más cómoda de usar GestoCam es su consola local en el navegador:
+
+```bash
+./start.sh            # la levanta en segundo plano y abre http://127.0.0.1:8765
+./stop.sh             # la para, y con ella la emisión si está en marcha (cierre limpio)
+```
+
+Desde la consola puedes:
+
+- **Asignar un efecto a cada gesto**, activar o desactivar gestos, cambiar su tiempo de
+  mantenimiento y su prioridad, y elegir cómo reaparecer (gesto, efecto, regreso automático).
+- **Ajustar los parámetros de cada efecto** (duración, partículas, color…), el fondo y los
+  umbrales. Al guardar se valida igual que al arrancar y se escribe
+  `~/.config/gestocam/config.yaml` (la primera vez se guarda una copia `config.yaml.bak`).
+- **Iniciar y detener la emisión**, con o sin ventana de vista previa y con o sin la capa que
+  dibuja lo detectado (manos, cara, gesto en curso), con estadísticas, sin cámara virtual o
+  con un vídeo en lugar de la webcam. «Guardar y reiniciar» aplica los cambios en caliente.
+- **Ver qué está pasando**: presencia, gesto en curso con su barra de mantenimiento, manos y
+  cara detectadas, FPS, últimos gestos confirmados con lo que han provocado y el registro.
+- **Capturar el fondo** (durante la emisión equivale a la tecla `b`).
+
+Solo escucha en `127.0.0.1` (puerto `GESTOCAM_CONSOLE_PORT`, por defecto 8765) y no usa
+recursos de red. `./start.sh --no-browser` no abre el navegador; `gestocam console` la
+arranca en primer plano. El registro de la consola queda en `.run/console.log`.
+
+## Uso desde la línea de órdenes
 
 ```bash
 uv run gestocam run                     # webcam -> /dev/video10

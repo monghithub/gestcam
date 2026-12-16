@@ -29,7 +29,27 @@ queda sin imagen.
 | `output.py` | Escritura directa en v4l2loopback (ioctl + write), formatos YU12/YUYV |
 | `pipeline.py` | Hilos, buzones, vista previa y cierre limpio |
 | `demo.py` | `--record-test`: escena sintética y guion de efectos |
-| `cli.py` | `run`, `capture-bg`, `record`, `analyze` |
+| `cli.py` | `run`, `capture-bg`, `record`, `analyze`, `console` |
+| `console/` | Consola web local (`./start.sh`): servidor HTTP de la biblioteca estándar y una página HTML autocontenida |
+| `live_status.py` | Estado en vivo para la consola (`run --status-file`): gesto, presencia, FPS y eventos, sin imágenes |
+
+### Consola web
+
+`gestocam console` sirve `console/index.html` y una pequeña API JSON en `127.0.0.1`. La
+emisión es un **proceso hijo** (`gestocam run --status-file …`), de modo que un fallo de la
+cámara o de MediaPipe no tumba la consola y parar es exactamente lo mismo que pulsar Ctrl+C
+(SIGINT, cierre limpio; si no responde, SIGTERM y SIGKILL). La consola lee:
+
+- la salida del proceso (registro, línea a línea);
+- un JSON que `VisionProcessor` reescribe unas 5 veces por segundo de forma atómica
+  (`live_status.StatusWriter`) con la presencia, el gesto en curso y su progreso, las manos y
+  la cara detectadas, los FPS y los últimos gestos confirmados.
+
+SIGUSR1 pide a `run` capturar el fondo (lo mismo que la tecla `b`). La lista de gestos y de
+efectos, y los formularios de parámetros, salen del registro de efectos y de los esquemas de
+Pydantic: un efecto nuevo aparece en la consola sin tocarla. Por seguridad, la API rechaza
+cualquier `Host` que no sea local y las peticiones que cambian algo exigen la cabecera
+`X-GestoCam`.
 
 ## Un fotograma, paso a paso (`VisionProcessor.process`)
 

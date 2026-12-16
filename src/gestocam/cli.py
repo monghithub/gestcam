@@ -73,9 +73,15 @@ def run(
     ] = None,
     camera: Annotated[str | None, typer.Option(help="Webcam (índice o ruta).")] = None,
     device: Annotated[str | None, typer.Option(help="Dispositivo v4l2loopback de salida.")] = None,
+    status_file: Annotated[
+        Path | None,
+        typer.Option(help="Publicar el estado en vivo (gesto, presencia, FPS) en este JSON."),
+    ] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
-    """Abre la webcam (o --input) y publica el resultado en la cámara virtual."""
+    """Abre la webcam (o --input) y publica el resultado en la cámara virtual.
+
+    SIGUSR1 pide capturar el fondo (como la tecla 'b' de la vista previa)."""
     _setup_logging(verbose)
     cfg = load_config(config)
     if camera is not None:
@@ -94,12 +100,17 @@ def run(
 
     processor: Processor
     on_key = None
+    on_usr1 = None
     if vision:
         from gestocam.engine import VisionProcessor
+        from gestocam.live_status import StatusWriter
         from gestocam.vision.inference import VisionInference
 
         vision_proc = VisionProcessor(
-            cfg, VisionInference(cfg.vision, cfg.performance), overlay=overlay
+            cfg,
+            VisionInference(cfg.vision, cfg.performance),
+            overlay=overlay,
+            status=StatusWriter(status_file) if status_file is not None else None,
         )
         if capture_bg:
             vision_proc.request_background_capture()
@@ -114,6 +125,10 @@ def run(
                 vision_proc.request_background_capture()
             elif key == ord("f"):
                 vision_proc.toggle_background_view()
+
+        def on_usr1(_signum: int, _frame: FrameType | None) -> None:
+            log.info("Captura de fondo pedida desde fuera (SIGUSR1)")
+            vision_proc.request_background_capture()
 
         processor = vision_proc
     else:
@@ -154,6 +169,8 @@ def run(
 
     signal.signal(signal.SIGINT, _on_signal)
     signal.signal(signal.SIGTERM, _on_signal)
+    if on_usr1 is not None:
+        signal.signal(signal.SIGUSR1, on_usr1)
     pipeline.run()
     log.info("Cerrado limpio: %d fotogramas publicados", pipeline.output.sent)
 
@@ -355,6 +372,22 @@ def analyze(
     typer.echo(f"Eventos disparados: {len(events)}")
     for ev in events:
         typer.echo(f"  {ev.t:6.2f}s  {ev.gesture}")
+
+
+@app.command()
+def console(
+    port: Annotated[int, typer.Option(help="Puerto local (solo escucha en 127.0.0.1).")] = 8765,
+    config: Annotated[
+        Path | None, typer.Option(help="Fichero YAML que la consola lee y guarda.")
+    ] = None,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
+) -> None:
+    """Consola web para configurar gestos y efectos y arrancar o parar la emisión."""
+    from gestocam.config import DEFAULT_CONFIG_PATH
+    from gestocam.console.server import serve
+
+    _setup_logging(verbose)
+    serve(port, (config or DEFAULT_CONFIG_PATH).expanduser())
 
 
 if __name__ == "__main__":  # pragma: no cover

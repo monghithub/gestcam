@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GestoCam · Consola</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+    --text: #e6e8ec; --muted: #9098a5; --accent: #ffb347; --accent2: #6cb6ff;
+    --ok: #4cc38a; --warn: #f2c14e; --bad: #ef6461; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 22px;
+    border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); }
+  .pill { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 600;
+    background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
+  .pill.on { background: rgba(76,195,138,.15); color: var(--ok); border-color: rgba(76,195,138,.4); }
+  .pill.busy { background: rgba(242,193,78,.15); color: var(--warn); border-color: rgba(242,193,78,.4); }
+  .pill.err { background: rgba(239,100,97,.15); color: var(--bad); border-color: rgba(239,100,97,.4); }
+  header .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(460px, 1.25fr);
+    gap: 18px; padding: 18px 22px 90px; max-width: 1500px; margin: 0 auto; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted);
+    margin: 0 0 12px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  section h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  label.check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; padding: 4px 0; }
+  label.check input { margin-top: 3px; accent-color: var(--accent); }
+  label.check small { display: block; color: var(--muted); font-size: 12px; }
+  .field { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+  .field > span { font-size: 12px; color: var(--muted); }
+  .field > .desc { font-size: 11.5px; color: #6f7784; }
+  input[type=text], input[type=number], select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; font: inherit; width: 100%; min-width: 0; }
+  input:focus, select:focus { outline: 2px solid rgba(255,179,71,.45); border-color: var(--accent); }
+  input[type=color] { width: 44px; height: 30px; border: 1px solid var(--line); background: var(--panel2); border-radius: 6px; padding: 2px; }
+  button { font: inherit; border-radius: 7px; border: 1px solid var(--line); background: var(--panel2);
+    color: var(--text); padding: 7px 14px; cursor: pointer; font-weight: 600; }
+  button:hover:not(:disabled) { border-color: #4a5160; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #1b1300; border-color: var(--accent); }
+  button.danger { background: rgba(239,100,97,.15); color: var(--bad); border-color: rgba(239,100,97,.45); }
+  button.small { padding: 3px 8px; font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .banner { border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; font-size: 13px; }
+  .banner.warn { background: rgba(242,193,78,.1); border: 1px solid rgba(242,193,78,.35); color: #f5d68a; }
+  .banner.bad { background: rgba(239,100,97,.1); border: 1px solid rgba(239,100,97,.35); color: #f5a3a1; }
+  code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+
+  /* En directo */
+  .presence { font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+  .presence.presente { color: var(--ok); } .presence.ausente { color: var(--accent2); }
+  .presence.desapareciendo, .presence.apareciendo { color: var(--accent); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 12px; }
+  .kpi { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+  .kpi b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .kpi span { color: var(--muted); font-size: 11.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { position: relative; overflow: hidden; border-radius: 7px; padding: 6px 10px; font-size: 12.5px;
+    background: var(--panel2); border: 1px solid var(--line); color: #6f7784; }
+  .chip.watched { color: var(--text); }
+  .chip.match { border-color: var(--accent2); }
+  .chip.current { border-color: var(--accent); color: var(--accent); }
+  .chip .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); width: 0; transition: width .15s; }
+  .events { list-style: none; margin: 10px 0 0; padding: 0; max-height: 190px; overflow: auto; }
+  .events li { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .events time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .events .act { margin-left: auto; color: var(--accent); }
+  .events .none { margin-left: auto; color: var(--muted); }
+  pre.log { background: #0b0d10; border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+    height: 260px; overflow: auto; margin: 0; font: 12px/1.45 ui-monospace, "DejaVu Sans Mono", monospace;
+    white-space: pre-wrap; word-break: break-word; color: #c9ced6; }
+  pre.log .c { color: var(--accent2); } pre.log .w { color: var(--warn); } pre.log .e { color: var(--bad); }
+  pre.log .g { color: var(--accent); }
+
+  /* Tabla de gestos */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11.5px; color: var(--muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr.off td:not(:first-child) { opacity: .45; }
+  td .name { font-weight: 600; } td .how { color: var(--muted); font-size: 12px; }
+  td.prio { white-space: nowrap; width: 1%; }
+  td.hold { width: 86px; }
+  td.eff { width: 210px; }
+  .kind { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; vertical-align: 1px; }
+  .kind.vanish { background: rgba(108,182,255,.15); color: var(--accent2); }
+  .kind.reaction { background: rgba(255,179,71,.15); color: var(--accent); }
+  details { border-top: 1px solid var(--line); padding: 8px 0; }
+  details:first-of-type { border-top: 0; }
+  summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+  summary .hint { font-weight: 400; margin-left: 6px; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 6px 12px 10px; }
+  legend { color: var(--muted); font-size: 12px; padding: 0 6px; }
+  .formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 14px; }
+
+  /* Barra de guardado */
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: #12151b; border-top: 1px solid var(--line);
+    padding: 10px 22px; display: flex; gap: 10px; align-items: center; z-index: 6; }
+  .savebar .msg { flex: 1; color: var(--muted); }
+  .savebar.dirty .msg { color: var(--warn); }
+  #toast { position: fixed; right: 22px; bottom: 70px; max-width: 520px; background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; display: none; z-index: 7; white-space: pre-wrap; }
+  #toast.bad { border-color: rgba(239,100,97,.6); color: #f5a3a1; }
+  #toast.ok { border-color: rgba(76,195,138,.6); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gesto<span>Cam</span> · consola</h1>
+  <span id="state" class="pill">…</span>
+  <span id="uptime" class="hint"></span>
+  <div class="spacer"></div>
+  <span class="hint" id="cfgpath"></span>
+</header>
+
+<main>
+  <div class="col">
+    <section>
+      <h2>Emisión</h2>
+      <div id="banners"></div>
+      <div class="grid2">
+        <label class="check"><input type="checkbox" id="o-preview">
+          <span>Ventana de vista previa<small>Lo que sale por la cámara, en una ventana aparte</small></span></label>
+        <label class="check"><input type="checkbox" id="o-overlay">
+          <span>Mostrar lo detectado<small>Manos, cara y gesto en curso, solo en la vista previa</small></span></label>
+        <label class="check"><input type="checkbox" id="o-vision">
+          <span>Detección de gestos<small>Desmarcado: paso directo sin efectos</small></span></label>
+        <label class="check"><input type="checkbox" id="o-stats">
+          <span>Estadísticas<small>FPS, latencia y CPU en el registro</small></span></label>
+        <label class="check"><input type="checkbox" id="o-dry_run">
+          <span>Sin cámara virtual<small>Prueba sin publicar en /dev/video10</small></span></label>
+        <label class="check"><input type="checkbox" id="o-capture_bg">
+          <span>Capturar fondo al arrancar<small>Cuenta atrás: sal de plano</small></span></label>
+      </div>
+      <div class="grid2" style="margin-top:6px">
+        <label class="field"><span>Webcam (vacío = la de la configuración)</span>
+          <input type="text" id="o-camera" placeholder="0 o /dev/video0"></label>
+        <label class="field"><span>Vídeo de entrada en lugar de la webcam</span>
+          <input type="text" id="o-input" placeholder="/ruta/a/video.mp4"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="o-loop"><span>Repetir el vídeo en bucle</span></label>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="btn-start">▶ Iniciar emisión</button>
+        <button class="danger" id="btn-stop">■ Detener</button>
+        <button id="btn-restart" title="Detiene y vuelve a arrancar con la configuración guardada">↻ Reiniciar</button>
+        <button id="btn-bg" title="Durante la emisión equivale a la tecla b de la vista previa">Capturar fondo</button>
+      </div>
+      <p class="hint" style="margin:10px 0 0">En la vista previa: <code>b</code> captura el fondo, <code>f</code> muestra el fondo de desaparición, <code>q</code> o <code>Esc</code> la cierra.</p>
+    </section>
+
+    <section>
+      <h2>En directo <span class="right hint" id="live-note"></span></h2>
+      <div class="presence" id="presence">—</div>
+      <div class="kpis">
+        <div class="kpi"><b id="k-fps">—</b><span>FPS de procesado</span></div>
+        <div class="kpi"><b id="k-hands">—</b><span>Manos</span></div>
+        <div class="kpi"><b id="k-face">—</b><span>Cara</span></div>
+        <div class="kpi"><b id="k-speed">—</b><span>Velocidad mano</span></div>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="hint" style="margin-top:8px" id="bginfo"></div>
+      <ul class="events" id="events"></ul>
+    </section>
+
+    <section>
+      <h2>Registro <span class="right"><button class="small" id="btn-clear">Limpiar</button></span></h2>
+      <pre class="log" id="log"></pre>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>Gestos y efectos</h2>
+      <p class="hint" style="margin-top:-4px">Ordenados por prioridad: si dos gestos coinciden, gana el de arriba.
+        Un gesto sin efecto no se evalúa.</p>
+      <table>
+        <thead><tr><th>Activo</th><th>Gesto</th><th>Efecto</th><th>Mantener (s)</th><th>Prioridad</th></tr></thead>
+        <tbody id="gestures"></tbody>
+      </table>
+      <div class="formgrid" style="margin-top:12px">
+        <label class="field"><span>Gesto para reaparecer</span><select id="ret-gesture"></select></label>
+        <label class="field"><span>Efecto al reaparecer</span><select id="ret-effect"></select></label>
+        <label class="field"><span>Reaparecer solo tras (s)</span>
+          <input type="number" id="auto-return" min="0" step="any" placeholder="nunca"></label>
+      </div>
+      <div class="formgrid" id="gesture-timing"></div>
+    </section>
+
+    <section>
+      <h2>Parámetros de los efectos</h2>
+      <div id="effect-params"></div>
+    </section>
+
+    <section>
+      <h2>Fondo para desaparecer</h2>
+      <div id="background-form"></div>
+    </section>
+
+    <section>
+      <h2>Avanzado</h2>
+      <details><summary>Umbrales de los gestos <span class="hint">distancias en tamaños de mano</span></summary>
+        <div id="thresholds-form"></div></details>
+      <details><summary>Webcam</summary><div id="camera-form"></div></details>
+      <details><summary>Cámara virtual</summary><div id="output-form"></div></details>
+      <details><summary>Detección (MediaPipe)</summary><div id="vision-form"></div></details>
+      <details><summary>Rendimiento</summary><div id="performance-form"></div></details>
+    </section>
+  </div>
+</main>
+
+<div class="savebar" id="savebar">
+  <span class="msg" id="savemsg">Sin cambios</span>
+  <button id="btn-defaults" title="Carga los valores por defecto (no guarda)">Valores por defecto</button>
+  <button id="btn-discard">Descartar</button>
+  <button class="primary" id="btn-save">Guardar</button>
+  <button id="btn-save-restart" title="Guarda y reinicia la emisión para aplicar los cambios">Guardar y reiniciar</button>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null) n.append(c);
+  return n;
+};
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+let META = null, saved = null, cfg = null, proc = null, checks = null, logAfter = 0;
+const OPTS = ["preview", "overlay", "vision", "stats", "dry_run", "capture_bg", "loop"];
+const OPT_TEXT = ["camera", "input"];
+const OPT_DEFAULTS = { preview: true, overlay: true, vision: true, stats: true, dry_run: false, capture_bg: false, loop: false };
+
+async function api(path, method = "GET", body) {
+  const init = { method, headers: {} };
+  if (method !== "GET") {
+    init.headers["X-GestoCam"] = "1";
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body ?? {});
+  }
+  const r = await fetch(path, init);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = (data.error || r.statusText) + (data.details ? "\n" + data.details.join("\n") : "");
+    throw new Error(msg);
+  }
+  return data;
+}
+
+let toastTimer = 0;
+function toast(msg, kind = "ok") {
+  const t = $("toast");
+  t.textContent = msg; t.className = kind; t.style.display = "block";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.style.display = "none"), kind === "bad" ? 9000 : 3500);
+}
+
+/* ---------- opciones de emisión (se recuerdan en este navegador) ---------- */
+function loadOpts() {
+  const stored = JSON.parse(localStorage.getItem("gestocam.opts") || "{}");
+  for (const k of OPTS) $("o-" + k).checked = stored[k] ?? OPT_DEFAULTS[k];
+  for (const k of OPT_TEXT) $("o-" + k).value = stored[k] ?? "";
+}
+function readOpts() {
+  const o = {};
+  for (const k of OPTS) o[k] = $("o-" + k).checked;
+  for (const k of OPT_TEXT) o[k] = $("o-" + k).value.trim() || null;
+  return o;
+}
+function saveOpts() { localStorage.setItem("gestocam.opts", JSON.stringify(readOpts())); refreshBanners(); }
+
+/* ---------- utilidades de configuración ---------- */
+function getPath(obj, path) { return path.reduce((o, k) => (o == null ? o : o[k]), obj); }
+function setPath(obj, path, value) {
+  let o = obj;
+  for (const k of path.slice(0, -1)) o = o[k] ??= {};
+  o[path[path.length - 1]] = value;
+}
+function markDirty() {
+  const dirty = JSON.stringify(cfg) !== JSON.stringify(saved);
+  $("savebar").classList.toggle("dirty", dirty);
+  $("savemsg").textContent = dirty
+    ? "Cambios sin guardar" + (proc?.running && proc.mode === "run" ? " · la emisión en marcha los aplicará al reiniciar" : "")
+    : "Sin cambios · " + (checks?.config_exists ? "configuración en " + checks.config_path : "valores por defecto (aún no hay fichero)");
+  $("btn-save").disabled = $("btn-discard").disabled = !dirty;
+  $("btn-save-restart").style.display = proc?.running && proc.mode === "run" ? "" : "none";
+}
+const effectByName = (n) => META.effects.find((e) => e.name === n);
+const gestureLabel = (g) => META.gestures.find((x) => x.name === g)?.label ?? g;
+const effectLabel = (n) => effectByName(n)?.label ?? n;
+
+/* ---------- formulario genérico a partir del JSON Schema de Pydantic ---------- */
+function resolve(schema) {
+  if (schema?.$ref) return META.schema.$defs[schema.$ref.split("/").pop()];
+  return schema;
+}
+const LABELS = {
+  min_frames: "Fotogramas mínimos", grace_frames: "Fotogramas de gracia", cooldown_s: "Enfriamiento (s)",
+  max_speed: "Velocidad máxima", mode: "Modo", image: "Imagen", saved_plate: "Fondo guardado en",
+  capture_frames: "Fotogramas a capturar", capture_countdown_s: "Cuenta atrás (s)",
+  exposure_compensation: "Compensar exposición", mask_threshold: "Umbral de máscara",
+  mask_dilate_px: "Dilatación de máscara (px)", mask_feather_px: "Difuminado del borde (px)",
+  mask_smoothing: "Suavizado temporal", device: "Dispositivo", width: "Ancho", height: "Alto",
+  fps: "FPS", mjpg: "Pedir MJPG", pixel_format: "Formato de píxel", mirror: "Espejo",
+  models_dir: "Carpeta de modelos", inference_height: "Alto de inferencia", num_hands: "Número de manos",
+  min_hand_detection: "Confianza detección mano", min_hand_presence: "Confianza presencia mano",
+  min_hand_tracking: "Confianza seguimiento mano", min_face_detection: "Confianza detección cara",
+  face_every: "Cara cada N fotogramas", adaptive: "Resolución adaptativa", budget_ms: "Presupuesto (ms)",
+  inference_heights: "Escalones de inferencia", duration_s: "Duración (s)", speed_lines: "Líneas de velocidad",
+  substitute: "Sustituto", puffs: "Bocanadas de humo", particles: "Partículas", life_s: "Vida (s)",
+  color: "Color", refraction_px: "Refracción (px)", shimmer: "Brillo", count: "Cantidad", opacity: "Opacidad",
+};
+function humanize(name) { return LABELS[name] ?? name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()); }
+
+function inputFor(prop, value, onChange, name) {
+  prop = resolve(prop);
+  const types = prop.anyOf ? prop.anyOf.map((s) => resolve(s)) : [prop];
+  const nullable = types.some((t) => t.type === "null");
+  const main = types.filter((t) => t.type !== "null");
+  const t0 = main[0] || {};
+  if (main.length === 1 && t0.type === "boolean") {
+    return el("input", { type: "checkbox", checked: !!value, onchange: (e) => onChange(e.target.checked) });
+  }
+  if (main.length === 1 && t0.enum) {
+    const s = el("select", { onchange: (e) => onChange(e.target.value === "\u0000" ? null : e.target.value) },
+      nullable ? el("option", { value: "\u0000", text: "(ninguno)" }) : null,
+      t0.enum.map((v) => el("option", { value: v, text: v, selected: v === value })));
+    if (value == null) s.value = "\u0000";
+    return s;
+  }
+  if (main.length === 1 && t0.type === "array" && (t0.prefixItems || t0.items) && /color/.test(name) && Array.isArray(value) && value.length === 3) {
+    // colores BGR de OpenCV <-> #rrggbb
+    const hex = "#" + [value[2], value[1], value[0]].map((v) => Number(v).toString(16).padStart(2, "0")).join("");
+    return el("input", { type: "color", value: hex, onchange: (e) => {
+      const h = e.target.value; const r = parseInt(h.slice(1, 3), 16), g = parseInt(h.slice(3, 5), 16), b = parseInt(h.slice(5, 7), 16);
+      onChange([b, g, r]);
+    } });
+  }
+  if (main.length === 1 && t0.type === "array") {
+    return el("input", { type: "text", value: (value || []).join(", "), onchange: (e) => {
+      const parts = e.target.value.split(",").map((x) => x.trim()).filter(Boolean);
+      const num = ["integer", "number"].includes((resolve(t0.items) || {}).type);
+      onChange(parts.map((x) => (num ? Number(x) : x)));
+    } });
+  }
+  if (main.length === 1 && (t0.type === "integer" || t0.type === "number")) {
+    const min = t0.minimum ?? t0.exclusiveMinimum, max = t0.maximum ?? t0.exclusiveMaximum;
+    return el("input", { type: "number", value: value ?? "", step: t0.type === "integer" ? 1 : "any",
+      min, max, placeholder: nullable ? "(vacío)" : undefined,
+      onchange: (e) => onChange(e.target.value === "" ? (nullable ? null : 0) : Number(e.target.value)) });
+  }
+  // texto (incluye int|str y rutas opcionales)
+  const intOrStr = main.some((t) => t.type === "integer") && main.some((t) => t.type === "string");
+  return el("input", { type: "text", value: value ?? "", placeholder: nullable ? "(vacío)" : undefined,
+    onchange: (e) => {
+      const v = e.target.value.trim();
+      onChange(v === "" && nullable ? null : intOrStr && /^\d+$/.test(v) ? Number(v) : v);
+    } });
+}
+
+function schemaForm(schema, path, skip = []) {
+  schema = resolve(schema);
+  const box = el("div", { class: "formgrid" });
+  for (const [name, prop] of Object.entries(schema.properties || {})) {
+    if (skip.includes(name)) continue;
+    const p = resolve(prop);
+    if (p.type === "object" && p.properties) continue; // subobjetos: se muestran aparte
+    const full = [...path, name];
+    const input = inputFor(prop, getPath(cfg, full), (v) => { setPath(cfg, full, v); markDirty(); }, name);
+    const desc = prop.description || p.description;
+    if (input.type === "checkbox") {
+      box.append(el("label", { class: "check", title: desc || "" }, input,
+        el("span", {}, humanize(name), desc ? el("small", { text: desc }) : null)));
+    } else {
+      box.append(el("label", { class: "field", title: desc || "" }, el("span", { text: humanize(name) }), input,
+        desc ? el("span", { class: "desc", text: desc }) : null));
+    }
+  }
+  return box;
+}
+
+/* ---------- gestos y efectos ---------- */
+function assignment(g) {
+  if (g in cfg.effects.vanish) return cfg.effects.vanish[g];
+  if (g in cfg.effects.reactions) return cfg.effects.reactions[g];
+  return "";
+}
+function assign(g, effect) {
+  delete cfg.effects.vanish[g];
+  delete cfg.effects.reactions[g];
+  if (effect) {
+    const kind = effectByName(effect).kind;
+    (kind === "reaction" ? cfg.effects.reactions : cfg.effects.vanish)[g] = effect;
+    if (!cfg.gestures.enabled.includes(g)) cfg.gestures.enabled.push(g);
+  }
+}
+function priorityOrder() {
+  const all = META.gestures.map((g) => g.name);
+  return [...cfg.gestures.priority.filter((g) => all.includes(g)), ...all.filter((g) => !cfg.gestures.priority.includes(g))];
+}
+function effectSelect(value, onChange, { none = "— ninguno —", kinds = ["vanish", "reaction"] } = {}) {
+  const groups = { vanish: "Desaparición", reaction: "Reacción (no te hace desaparecer)" };
+  return el("select", { onchange: (e) => onChange(e.target.value) },
+    el("option", { value: "", text: none }),
+    kinds.map((k) => el("optgroup", { label: groups[k] },
+      META.effects.filter((e) => e.kind === k).map((e) =>
+        el("option", { value: e.name, text: e.label, selected: e.name === value, title: e.description })))));
+}
+
+function renderGestures() {
+  const tbody = $("gestures");
+  tbody.replaceChildren();
+  const order = priorityOrder();
+  order.forEach((g, i) => {
+    const info = META.gestures.find((x) => x.name === g);
+    const enabled = cfg.gestures.enabled.includes(g);
+    const eff = assignment(g);
+    const kind = eff ? effectByName(eff)?.kind : null;
+    const move = (d) => {
+      const o = priorityOrder(); const j = i + d;
+      [o[i], o[j]] = [o[j], o[i]]; cfg.gestures.priority = o; markDirty(); renderGestures();
+    };
+    tbody.append(el("tr", { class: enabled ? "" : "off" },
+      el("td", {}, el("input", { type: "checkbox", checked: enabled, onchange: (e) => {
+        cfg.gestures.enabled = e.target.checked ? [...cfg.gestures.enabled, g] : cfg.gestures.enabled.filter((x) => x !== g);
+        markDirty(); renderGestures();
+      } })),
+      el("td", {}, el("div", { class: "name" }, info.label, kind ? el("span", { class: "kind " + kind, text: kind === "vanish" ? "desaparición" : "reacción" }) : null),
+        el("div", { class: "how", text: info.how })),
+      el("td", { class: "eff" }, effectSelect(eff, (v) => { assign(g, v); markDirty(); renderGestures(); })),
+      el("td", { class: "hold" }, el("input", { type: "number", min: 0.1, max: 5, step: 0.1,
+        value: cfg.gestures.hold_s[g] ?? META.defaults.gestures.hold_s[g],
+        onchange: (e) => { cfg.gestures.hold_s[g] = Number(e.target.value); markDirty(); } })),
+      el("td", { class: "prio" },
+        el("button", { class: "small", disabled: i === 0, title: "Subir prioridad", onclick: () => move(-1) }, "▲"), " ",
+        el("button", { class: "small", disabled: i === order.length - 1, title: "Bajar prioridad", onclick: () => move(1) }, "▼"))));
+  });
+
+  const rg = $("ret-gesture");
+  rg.replaceChildren(el("option", { value: "", text: "el mismo con el que desapareciste" }),
+    ...META.gestures.map((g) => el("option", { value: g.name, text: g.label, selected: g.name === cfg.effects.return_gesture })));
+  rg.onchange = (e) => { cfg.effects.return_gesture = e.target.value || null; markDirty(); };
+  const re = $("ret-effect");
+  re.replaceWith(Object.assign(effectSelect(cfg.effects.return_effect || "", (v) => { cfg.effects.return_effect = v || null; markDirty(); },
+    { none: "el de salida, al revés", kinds: ["vanish"] }), { id: "ret-effect" }));
+  const ar = $("auto-return");
+  ar.value = cfg.effects.auto_return_s ?? "";
+  ar.onchange = (e) => { cfg.effects.auto_return_s = e.target.value === "" ? null : Number(e.target.value); markDirty(); };
+
+  $("gesture-timing").replaceWith(Object.assign(
+    schemaForm(META.schema.$defs.GesturesConfig, ["gestures"], ["enabled", "priority", "hold_s", "thresholds"]),
+    { id: "gesture-timing" }));
+}
+
+function renderEffectParams() {
+  const box = $("effect-params");
+  box.replaceChildren();
+  for (const e of META.effects) {
+    const used = Object.entries({ ...cfg.effects.vanish, ...cfg.effects.reactions }).filter(([, n]) => n === e.name).map(([g]) => gestureLabel(g));
+    const current = cfg.effects.params[e.name] || {};
+    const grid = el("div", { class: "formgrid" });
+    for (const [name, prop] of Object.entries(e.params.properties || {})) {
+      const value = current[name] ?? prop.default;
+      const input = inputFor(prop, value, (v) => {
+        const p = { ...(cfg.effects.params[e.name] || {}) };
+        if (JSON.stringify(v) === JSON.stringify(prop.default)) delete p[name]; else p[name] = v;
+        if (Object.keys(p).length) cfg.effects.params[e.name] = p; else delete cfg.effects.params[e.name];
+        markDirty();
+      }, name);
+      grid.append(input.type === "checkbox"
+        ? el("label", { class: "check" }, input, el("span", { text: humanize(name) }))
+        : el("label", { class: "field" }, el("span", { text: humanize(name) + (name === "color" ? " (BGR en la config)" : "") }), input,
+            el("span", { class: "desc", text: "por defecto: " + JSON.stringify(prop.default) })));
+    }
+    box.append(el("details", {},
+      el("summary", {}, e.label, el("span", { class: "kind " + e.kind, text: e.kind === "vanish" ? "desaparición" : "reacción" }),
+        el("span", { class: "hint", text: used.length ? "· " + used.join(", ") : "· sin gesto asignado" })),
+      e.description ? el("p", { class: "hint", text: e.description }) : null,
+      grid));
+  }
+}
+
+function renderForms() {
+  renderGestures();
+  renderEffectParams();
+  const d = META.schema.$defs;
+  $("background-form").replaceChildren(schemaForm(d.BackgroundConfig, ["background"]));
+  $("thresholds-form").replaceChildren(schemaForm(d.GestureThresholds, ["gestures", "thresholds"]));
+  $("camera-form").replaceChildren(schemaForm(d.CameraConfig, ["camera"]));
+  $("output-form").replaceChildren(schemaForm(d.OutputConfig, ["output"]));
+  $("vision-form").replaceChildren(schemaForm(d.VisionConfig, ["vision"]));
+  $("performance-form").replaceChildren(schemaForm(d.PerformanceConfig, ["performance"]));
+  markDirty();
+}
+
+/* ---------- estado y registro ---------- */
+function fmtDur(s) { s = Math.floor(s); const m = Math.floor(s / 60); return m ? `${m} min ${s % 60} s` : `${s} s`; }
+function fmtTime(t) { return new Date(t * 1000).toLocaleTimeString("es-ES"); }
+
+function refreshBanners() {
+  if (!checks) return;
+  const o = readOpts(), b = [];
+  if (checks.config_error) b.push(["bad", "La configuración guardada no es válida: " + checks.config_error]);
+  if (o.vision && checks.models_missing.length)
+    b.push(["bad", `Faltan modelos en ${checks.models_dir}: ${checks.models_missing.join(", ")}. Descárgalos con «uv run scripts/fetch_models.py».`]);
+  if (!o.dry_run && !checks.output_device_exists)
+    b.push(["warn", `No existe la cámara virtual ${checks.output_device}. Ejecuta «sudo scripts/install_ubuntu.sh» o marca «Sin cámara virtual».`]);
+  if (o.preview && !checks.display) b.push(["warn", "La consola no tiene pantalla (DISPLAY): la vista previa no podrá abrirse."]);
+  if (o.vision && checks.background_mode === "plate" && !checks.saved_plate_exists && !o.capture_bg)
+    b.push(["warn", "No hay fondo capturado: al desaparecer se verá un fondo desenfocado. Pulsa «Capturar fondo»."]);
+  $("banners").replaceChildren(...b.map(([k, t]) => el("div", { class: "banner " + k, text: t })));
+}
+
+function renderStatus() {
+  const running = proc.running;
+  const st = $("state");
+  if (running && proc.mode === "run") { st.textContent = proc.options.dry_run ? "Procesando (sin cámara virtual)" : "Emitiendo"; st.className = "pill on"; }
+  else if (running) { st.textContent = "Capturando fondo"; st.className = "pill busy"; }
+  else if (proc.exit_code) { st.textContent = `Detenido (código ${proc.exit_code})`; st.className = "pill err"; }
+  else { st.textContent = "Detenido"; st.className = "pill"; }
+  $("uptime").textContent = running && proc.started ? "desde hace " + fmtDur(Date.now() / 1000 - proc.started) : "";
+  $("cfgpath").textContent = checks.config_path;
+  $("btn-start").disabled = running;
+  $("btn-stop").disabled = !running;
+  $("btn-restart").disabled = !(running && proc.mode === "run");
+  $("btn-bg").disabled = running && proc.mode !== "run";
+  $("btn-bg").textContent = running && proc.mode === "run" ? "Capturar fondo ahora" : "Capturar fondo";
+  refreshBanners();
+  renderLive(proc.live);
+  markDirty();
+}
+
+function renderLive(live) {
+  const chips = $("chips");
+  const note = $("live-note");
+  if (!live) {
+    $("presence").textContent = "—"; $("presence").className = "presence";
+    for (const k of ["fps", "hands", "face", "speed"]) $("k-" + k).textContent = "—";
+    note.textContent = proc?.running && proc.mode === "run"
+      ? (proc.options.vision ? "esperando a la detección…" : "paso directo: sin detección") : "la emisión no está en marcha";
+    chips.replaceChildren(...META.gestures.map((g) => el("span", { class: "chip", text: g.label })));
+    $("bginfo").textContent = "";
+    return;
+  }
+  note.textContent = live.cooldown ? "enfriamiento tras un gesto" : "";
+  const p = $("presence");
+  p.textContent = live.presence[0].toUpperCase() + live.presence.slice(1) + (live.effect && live.presence !== "presente" ? " · " + effectLabel(live.effect) : "");
+  p.className = "presence " + live.presence;
+  $("k-fps").textContent = live.fps.toFixed(1);
+  $("k-hands").textContent = live.hands.length ? live.hands.length + " (" + live.hands.map((h) => h === "Left" ? "izq" : h === "Right" ? "der" : "?").join(", ") + ")" : "0";
+  $("k-face").textContent = live.face ? "sí" : "no";
+  $("k-speed").textContent = live.gesture ? live.speed.toFixed(1) : "—";
+  chips.replaceChildren(...META.gestures.map((g) => {
+    const watched = (live.watched || []).includes(g.name);
+    const cur = live.gesture === g.name;
+    const c = el("span", { class: "chip" + (watched ? " watched" : "") + ((live.matches || []).includes(g.name) ? " match" : "") + (cur ? " current" : ""),
+      title: watched ? "Se está vigilando" : "Sin efecto asignado o desactivado" }, g.label, el("span", { class: "bar" }));
+    if (cur) c.lastChild.style.width = Math.round(live.progress * 100) + "%";
+    return c;
+  }));
+  $("bginfo").textContent = (live.capturing_background ? "Capturando fondo… " : "") + "Fondo: " + live.background;
+  $("events").replaceChildren(...(live.events || []).map((ev) => el("li", {},
+    el("time", { text: fmtTime(ev.time) }), el("span", { text: gestureLabel(ev.gesture) }),
+    ev.action ? el("span", { class: "act", text: ev.action.replace(/\((\w+)\)/, (_, n) => "· " + effectLabel(n)) })
+      : el("span", { class: "none", text: "sin efecto", title: "No estaba asignado en ese estado o la emisión estaba en enfriamiento" }))));
+}
+
+function logClass(t) {
+  if (t.startsWith("[consola]")) return "c";
+  if (/ERROR|Traceback|Error/.test(t)) return "e";
+  if (/WARNING/.test(t)) return "w";
+  if (/Gesto confirmado|Desapareciendo|Reapareciendo|Ausente|Presente/.test(t)) return "g";
+  return "";
+}
+async function pollLogs() {
+  try {
+    const d = await api("/api/logs?after=" + logAfter);
+    if (d.last < logAfter) logAfter = 0;
+    if (d.lines.length) {
+      const box = $("log");
+      const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+      for (const l of d.lines) box.append(el("span", { class: logClass(l.text), text: l.text + "\n" }));
+      while (box.childNodes.length > 1500) box.firstChild.remove();
+      if (stick) box.scrollTop = box.scrollHeight;
+      logAfter = d.last;
+    }
+  } catch (e) { /* la consola puede estar reiniciándose */ }
+}
+async function pollStatus() {
+  try {
+    const d = await api("/api/status");
+    proc = d.process; checks = d.checks;
+    renderStatus();
+  } catch (e) {
+    $("state").textContent = "Consola sin conexión"; $("state").className = "pill err";
+  }
+}
+
+/* ---------- acciones ---------- */
+async function act(fn, okMsg) {
+  try { await fn(); if (okMsg) toast(okMsg); } catch (e) { toast(e.message, "bad"); }
+  await pollStatus(); pollLogs();
+}
+async function saveConfig() {
+  const r = await api("/api/config", "PUT", cfg);
+  saved = clone(r.config); cfg = clone(r.config);
+  renderForms();
+}
+$("btn-start").onclick = () => act(() => api("/api/run", "POST", readOpts()), "Emisión iniciada");
+$("btn-stop").onclick = () => act(() => api("/api/stop", "POST"), "Detenida");
+$("btn-restart").onclick = () => act(() => api("/api/restart", "POST", readOpts()), "Reiniciada");
+$("btn-bg").onclick = () => act(() => api("/api/capture-bg", "POST", { countdown: 5, camera: readOpts().camera }),
+  proc?.running ? "Sal de plano: captura en 5 s" : "Captura de fondo: sal de plano en 5 s");
+$("btn-save").onclick = () => act(saveConfig, "Configuración guardada");
+$("btn-save-restart").onclick = () => act(async () => { await saveConfig(); await api("/api/restart", "POST", readOpts()); }, "Guardada y reiniciada");
+$("btn-discard").onclick = () => { cfg = clone(saved); renderForms(); };
+$("btn-defaults").onclick = () => { cfg = clone(META.defaults); renderForms(); toast("Valores por defecto cargados: pulsa Guardar para aplicarlos"); };
+$("btn-clear").onclick = () => $("log").replaceChildren();
+for (const k of [...OPTS, ...OPT_TEXT]) $("o-" + k).addEventListener("change", saveOpts);
+window.addEventListener("beforeunload", (e) => { if (JSON.stringify(cfg) !== JSON.stringify(saved)) e.preventDefault(); });
+
+(async function init() {
+  loadOpts();
+  META = await api("/api/meta");
+  try { saved = await api("/api/config"); }
+  catch (e) { toast(e.message + "\nSe muestran los valores por defecto.", "bad"); saved = clone(META.defaults); }
+  cfg = clone(saved);
+  await pollStatus();
+  renderForms();
+  setInterval(pollStatus, 400);
+  setInterval(pollLogs, 800);
+  pollLogs();
+})();
+</script>
+</body>
+</html>

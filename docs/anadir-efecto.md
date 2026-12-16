@@ -86,7 +86,10 @@ _EFFECTS: tuple[type[Effect], ...] = (
 
 ## 3. Asígnale un gesto
 
-`~/.config/gestocam/config.yaml`:
+En la consola web (`./start.sh`) el efecto ya aparece en los desplegables, con el nombre y
+la descripción de la primera línea del docstring del módulo («Nombre: descripción»; si el
+módulo tiene varios efectos, pon el docstring en cada clase), y sus parámetros en
+«Parámetros de los efectos». O, a mano, en `~/.config/gestocam/config.yaml`:
 
 ```yaml
 effects:

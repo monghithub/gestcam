@@ -16,6 +16,7 @@ from gestocam.effects.manager import EffectManager, Presence
 from gestocam.frame import Frame, Image
 from gestocam.gestures.classifier import Classification, GestureClassifier, Match
 from gestocam.gestures.state_machine import GestureEvent, GestureStateMachine
+from gestocam.live_status import StatusWriter
 from gestocam.overlay import draw_overlay
 from gestocam.vision.types import FloatArray, Observation
 
@@ -71,6 +72,7 @@ class VisionProcessor:
         inference: Inference,
         overlay: bool = False,
         on_event: Callable[[GestureEvent], None] | None = None,
+        status: StatusWriter | None = None,
     ) -> None:
         self._cfg = cfg
         self._inference = inference
@@ -83,6 +85,7 @@ class VisionProcessor:
         self.masks = MaskBuilder(cfg.background)
         self._overlay = overlay
         self._on_event = on_event
+        self._status = status
         self.events: list[GestureEvent] = []
         self._last_t: float | None = None
         self._capture_requested = False
@@ -129,7 +132,12 @@ class VisionProcessor:
         if event is not None:
             log.info("Gesto confirmado: %s", event.gesture)
             self.events.append(event)
-            self.effects.on_gesture(event.gesture, anchor_px(cls.match, obs.aspect, self.size))
+            before = self.effects.state
+            acted = self.effects.on_gesture(
+                event.gesture, anchor_px(cls.match, obs.aspect, self.size)
+            )
+            if self._status is not None:
+                self._status.event(event.gesture, self._describe_action(acted, before))
             if self._on_event is not None:
                 self._on_event(event)
 
@@ -197,7 +205,36 @@ class VisionProcessor:
         if bg_view:
             frame.preview = self._background_view(img, person)
         self._inference.report(time.perf_counter() - t_start, dt)
+        if self._status is not None:
+            self._publish_status(obs, cls)
         return out
+
+    def _describe_action(self, acted: bool, before: Presence) -> str | None:
+        if not acted:
+            return None
+        if self.effects.state is not before:
+            name = self.effects.effect.name if self.effects.effect else "?"
+            verb = "desaparece" if self.effects.state is Presence.DESAPARECIENDO else "reaparece"
+            return f"{verb} ({name})"
+        return f"reacción ({self.effects.reactions[-1].name})" if self.effects.reactions else None
+
+    def _publish_status(self, obs: Observation, cls: Classification) -> None:
+        assert self._status is not None
+        state = self.engine.state
+        self._status.frame(
+            presence=self.effects.state.value,
+            effect=self.effects.effect.name if self.effects.effect else None,
+            gesture=state.current,
+            progress=round(state.progress, 2),
+            cooldown=state.in_cooldown,
+            speed=round(state.speed, 2),
+            matches=list(cls.matches),
+            hands=[h.handedness for h in obs.hands],
+            face=obs.face is not None,
+            background=self.background.source,
+            capturing_background=self.background.capture is not None,
+            watched=list(self.engine.classifier.order),
+        )
 
     def _background_view(self, img: Image, person: np.ndarray | None) -> Image:
         plate = self.background.plate

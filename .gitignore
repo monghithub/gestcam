@@ -14,3 +14,4 @@ models/*.tflite
 *.mp4
 !tests/data/*.mp4
 recordings/
+.run/

@@ -61,6 +61,8 @@ class _Reaction(Effect):
 
 
 class Confetti(_Reaction):
+    """Confeti: papelitos de colores que caen girando."""
+
     name = "confetti"
 
     def spawn(self) -> None:
@@ -118,6 +120,8 @@ class HeartsParams(ReactionParams):
 
 
 class Hearts(_Reaction):
+    """Corazones: corazones rojos que suben desde el gesto."""
+
     name = "hearts"
     Params = HeartsParams
 
