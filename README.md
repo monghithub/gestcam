@@ -29,7 +29,7 @@ uv run gestocam run --preview --stats   # con vista previa y métricas
 uv run gestocam run --dry-run --stats   # sin cámara virtual
 uv run gestocam run --input demo.mp4 --dry-run --preview   # sin webcam
 uv run gestocam run --camera /dev/video2                   # elegir otra webcam
-uv run gestocam run --preview --overlay --dry-run          # ver landmarks y gesto en curso
+uv run gestocam run --preview --overlay   # landmarks y gesto en curso, solo en la vista previa
 uv run gestocam run --no-vision                            # paso directo, sin modelos
 ```
 

@@ -149,10 +149,12 @@ class VisionProcessor:
             )
         if self._cfg.output.mirror:
             out = cv2.flip(out, 1)
-        if self._overlay:
-            out = out.copy() if out is img else out
+        frame.preview = None
+        if self._overlay:  # solo en la vista previa: la cámara virtual sale limpia
+            view = out.copy()
+            frame.preview = view
             draw_overlay(
-                out,
+                view,
                 obs,
                 cls,
                 self.engine.state,
@@ -161,7 +163,7 @@ class VisionProcessor:
             )
             if self.effects.state is not Presence.PRESENTE:
                 cv2.putText(
-                    out,
+                    view,
                     self.effects.state.value,
                     (16, 112),
                     cv2.FONT_HERSHEY_SIMPLEX,

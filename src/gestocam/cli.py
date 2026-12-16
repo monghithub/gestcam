@@ -50,7 +50,10 @@ def run(
     preview: Annotated[bool, typer.Option(help="Mostrar ventana de vista previa.")] = False,
     stats: Annotated[bool, typer.Option(help="Registrar FPS, latencia por etapa y CPU.")] = False,
     overlay: Annotated[
-        bool, typer.Option(help="Dibujar landmarks y gesto en curso (depuración).")
+        bool,
+        typer.Option(
+            help="Dibujar landmarks y gesto en curso en la vista previa (no en la cámara virtual)."
+        ),
     ] = False,
     vision: Annotated[
         bool, typer.Option(help="Detectar gestos (--no-vision: paso directo sin modelos).")

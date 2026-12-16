@@ -61,12 +61,23 @@ def test_event_fired_and_reported() -> None:
     assert not out[0].any()  # sin overlay y antes del gesto, la imagen no se toca
 
 
-def test_overlay_draws_something() -> None:
+def test_overlay_only_in_preview() -> None:
+    """La capa de depuración va a la vista previa; la cámara virtual sale limpia."""
     for mirror in (False, True):
-        _, obs = synthetic.scenarios()["palms_together"]
-        proc = VisionProcessor(_cfg(mirror), FakeInference(obs), overlay=True)
-        out = _run(proc, 40)
-        assert out[10].any() and out[-1].any()
+        _, obs = synthetic.scenarios()["thumbs_up"]
+        cfg = _cfg(mirror)
+        cfg.effects.reactions = {}  # sin efectos: lo único que se dibujaría es la capa
+        proc = VisionProcessor(cfg, FakeInference(obs), overlay=True)
+        img = np.zeros((360, 640, 3), dtype=np.uint8)
+        for i in range(20):
+            frame = Frame(img, i, i / 30)
+            out = proc.process(frame)
+            assert not out.any()  # nada de landmarks ni círculos en la salida
+            assert frame.preview is not None and frame.preview.any()
+    plain = VisionProcessor(_cfg(), FakeInference(obs))
+    frame = Frame(img, 0, 0.0)
+    plain.process(frame)
+    assert frame.preview is None
 
 
 def test_close_closes_inference() -> None:

@@ -86,7 +86,13 @@ class ProcessThread(threading.Thread):
                 self._stats.add("process", dt)
                 self._stats.tick("process")
                 self._out.put(
-                    Frame(img, frame.index, frame.t_capture, {**frame.timings, "process": dt})
+                    Frame(
+                        img,
+                        frame.index,
+                        frame.t_capture,
+                        {**frame.timings, "process": dt},
+                        preview=frame.preview,
+                    )
                 )
         except BaseException as exc:  # se propaga al hilo principal
             self.error = exc
@@ -205,7 +211,7 @@ class Pipeline:
     def _show_preview(self) -> None:
         last = self.output.last
         if last is not None:
-            cv2.imshow(PREVIEW_WINDOW, last.image)
+            cv2.imshow(PREVIEW_WINDOW, last.preview if last.preview is not None else last.image)
         key = cv2.waitKey(15) & 0xFF
         if key in (ord("q"), 27):
             self.stop()

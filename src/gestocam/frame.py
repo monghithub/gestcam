@@ -16,3 +16,6 @@ class Frame:
     index: int
     t_capture: float  # time.perf_counter() al leer el fotograma
     timings: dict[str, float] = field(default_factory=dict)  # segundos por etapa
+    # Imagen solo para la ventana de vista previa (p. ej. con la capa de depuración). Nunca
+    # se publica en la cámara virtual.
+    preview: Image | None = None

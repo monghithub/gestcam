@@ -89,3 +89,16 @@ def test_stats_disabled() -> None:
     s = Stats(enabled=False)
     s.add("x", 1.0)
     assert s.maybe_report(now=1e9) is None
+
+
+def test_preview_image_never_published(fake_source: FakeSource, list_sink: ListSink) -> None:
+    class Annotating:
+        def process(self, frame: Frame) -> Image:
+            frame.preview = np.full((24, 32, 3), 255, np.uint8)  # capa de depuración
+            return np.zeros((24, 32, 3), np.uint8)
+
+    p = _pipeline(fake_source, list_sink, processor=Annotating())
+    p.run()
+    assert list_sink.frames and not any(f.any() for f in list_sink.frames)
+    last = p.output.last
+    assert last is not None and last.preview is not None and last.preview.all()
