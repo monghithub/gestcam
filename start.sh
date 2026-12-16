@@ -26,6 +26,18 @@ if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   exit 0
 fi
 
+sano() {
+  python3 -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=0.5)" \
+    "${URL}api/health" 2>/dev/null
+}
+
+if sano; then
+  echo "Ya hay algo escuchando en $URL que no arrancó este script." >&2
+  echo "Si es una consola antigua, párala (p. ej. pkill -f 'gestocam console') o usa otro" >&2
+  echo "puerto con GESTOCAM_CONSOLE_PORT." >&2
+  exit 1
+fi
+
 if [[ ! -x .venv/bin/gestocam ]]; then
   echo "Preparando el entorno (uv sync)…"
   if ! command -v uv >/dev/null; then
@@ -41,8 +53,7 @@ setsid .venv/bin/gestocam console --port "$PORT" >"$LOG_FILE" 2>&1 < /dev/null &
 echo $! >"$PID_FILE"
 
 for _ in $(seq 1 50); do
-  if python3 -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=0.5)" \
-      "${URL}api/health" 2>/dev/null; then
+  if sano && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
     echo "Consola de GestoCam en marcha (PID $(cat "$PID_FILE")): $URL"
     echo "Registro: $LOG_FILE · Para pararla: ./stop.sh"
     abrir
