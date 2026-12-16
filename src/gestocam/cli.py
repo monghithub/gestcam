@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import signal
+from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -15,6 +16,9 @@ from gestocam.config import load_config
 from gestocam.output import FrameSink, NullSink, V4L2LoopbackSink
 from gestocam.pipeline import PassthroughProcessor, Pipeline, Processor
 from gestocam.stats import Stats
+
+if TYPE_CHECKING:
+    from gestocam.actions import Action
 
 app = typer.Typer(
     add_completion=False,
@@ -73,6 +77,13 @@ def run(
     ] = None,
     camera: Annotated[str | None, typer.Option(help="Webcam (índice o ruta).")] = None,
     device: Annotated[str | None, typer.Option(help="Dispositivo v4l2loopback de salida.")] = None,
+    control_stdin: Annotated[
+        bool,
+        typer.Option(
+            "--control-stdin",
+            help="Leer acciones por la entrada estándar, una por línea (la usa la consola).",
+        ),
+    ] = False,
     status_file: Annotated[
         Path | None,
         typer.Option(help="Publicar el estado en vivo (gesto, presencia, FPS) en este JSON."),
@@ -81,7 +92,8 @@ def run(
 ) -> None:
     """Abre la webcam (o --input) y publica el resultado en la cámara virtual.
 
-    SIGUSR1 pide capturar el fondo (como la tecla 'b' de la vista previa)."""
+    SIGUSR1 pide capturar el fondo (como la tecla 'b' de la vista previa). En la vista previa,
+    's' guarda una captura y las cifras y signos lanzan las acciones de keys.bindings."""
     _setup_logging(verbose)
     cfg = load_config(config)
     if camera is not None:
@@ -98,19 +110,31 @@ def run(
         typer.echo(report.summary())
         return
 
+    from gestocam.actions import PREVIEW_KEYS, parse_action, validate_bindings
+    from gestocam.audio.player import SoundPlayer
+    from gestocam.screenshot import ScreenshotSaver
+
+    try:
+        validate_bindings(cfg.keys.bindings)
+    except ValueError as exc:
+        log.error("%s", exc)
+        raise typer.Exit(1) from exc
+    sounds = SoundPlayer(cfg.audio)
+    preview_keys = cfg.keys.mode in ("focus", "both")
+
     processor: Processor
-    on_key = None
-    on_usr1 = None
+    vision_proc = None
     if vision:
-        from gestocam.engine import VisionProcessor
+        from gestocam.engine import VisionProcessor, needs_expressions
         from gestocam.live_status import StatusWriter
         from gestocam.vision.inference import VisionInference
 
         vision_proc = VisionProcessor(
             cfg,
-            VisionInference(cfg.vision, cfg.performance),
+            VisionInference(cfg.vision, cfg.performance, expressions=needs_expressions(cfg)),
             overlay=overlay,
             status=StatusWriter(status_file) if status_file is not None else None,
+            sounds=sounds,
         )
         if capture_bg:
             vision_proc.request_background_capture()
@@ -119,17 +143,6 @@ def run(
                 "No hay fondo capturado: se usará un fondo desenfocado. Captúralo con "
                 "`gestocam capture-bg`, con --capture-bg o pulsando 'b' en la vista previa."
             )
-
-        def on_key(key: int) -> None:
-            if key == ord("b"):
-                vision_proc.request_background_capture()
-            elif key == ord("f"):
-                vision_proc.toggle_background_view()
-
-        def on_usr1(_signum: int, _frame: FrameType | None) -> None:
-            log.info("Captura de fondo pedida desde fuera (SIGUSR1)")
-            vision_proc.request_background_capture()
-
         processor = vision_proc
     else:
         processor = PassthroughProcessor(cfg.output)
@@ -153,6 +166,26 @@ def run(
         log.error("No se puede abrir la cámara virtual: %s", exc)
         raise typer.Exit(1) from exc
 
+    def dispatch(action: Action) -> None:
+        if action.kind == "screenshot":
+            pipeline.request_screenshot()
+        elif vision_proc is not None:
+            vision_proc.request_action(action)
+        elif action.kind == "sound":
+            sounds.play(action.arg)
+        else:
+            log.warning("Acción %s: no disponible sin detección (--no-vision)", action.text)
+
+    def on_key(key: int) -> None:
+        if key == ord("s"):
+            pipeline.request_screenshot()
+        elif key == ord("b") and vision_proc is not None:
+            vision_proc.request_background_capture()
+        elif key == ord("f") and vision_proc is not None:
+            vision_proc.toggle_background_view()
+        elif preview_keys and (name := PREVIEW_KEYS.get(key)) in cfg.keys.bindings:
+            dispatch(parse_action(cfg.keys.bindings[name]))
+
     pipeline = Pipeline(
         source,
         processor,
@@ -161,18 +194,45 @@ def run(
         stats=Stats(cfg.stats.interval_s, enabled=stats),
         preview=preview,
         on_key=on_key,
+        on_screenshot=ScreenshotSaver(cfg.screenshots),
     )
 
     def _on_signal(signum: int, _frame: FrameType | None) -> None:
         log.info("Señal %s recibida: cerrando", signal.Signals(signum).name)
         pipeline.stop()
 
+    def _on_usr1(_signum: int, _frame: FrameType | None) -> None:
+        log.info("Captura de fondo pedida desde fuera (SIGUSR1)")
+        if vision_proc is not None:
+            vision_proc.request_background_capture()
+
     signal.signal(signal.SIGINT, _on_signal)
     signal.signal(signal.SIGTERM, _on_signal)
-    if on_usr1 is not None:
-        signal.signal(signal.SIGUSR1, on_usr1)
+    signal.signal(signal.SIGUSR1, _on_usr1)
+    if control_stdin:
+        _start_control_reader(dispatch)
     pipeline.run()
     log.info("Cerrado limpio: %d fotogramas publicados", pipeline.output.sent)
+
+
+def _start_control_reader(dispatch: Callable[[Action], None]) -> None:
+    """Hilo que lee acciones de stdin («stardust», «sound:ding», «screenshot»...)."""
+    import sys
+    import threading
+
+    from gestocam.actions import parse_action
+
+    def reader() -> None:
+        for line in sys.stdin:
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                dispatch(parse_action(text))
+            except ValueError as exc:
+                log.warning("Acción rechazada: %s", exc)
+
+    threading.Thread(target=reader, name="control", daemon=True).start()
 
 
 @app.command("capture-bg")
@@ -330,7 +390,7 @@ def analyze(
     if not cap.isOpened():
         raise typer.BadParameter(f"No se pudo abrir {video}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    inference = VisionInference(cfg.vision)
+    inference = VisionInference(cfg.vision, expressions=True)
     engine = GestureEngine(cfg.gestures)
     dump_f = dump.open("w") if dump else None
     segments: list[tuple[str, float, float]] = []

@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 from typing import Protocol
 
 import cv2
 import numpy as np
 
+from gestocam.actions import Action
+from gestocam.audio.player import SoundPlayer
 from gestocam.background import BackgroundModel, MaskBuilder, Masks, mask_bbox
-from gestocam.config import AppConfig, GesturesConfig
+from gestocam.config import FACE_GESTURES, AppConfig, GestureName, GesturesConfig
 from gestocam.effects.manager import EffectManager, Presence
 from gestocam.frame import Frame, Image
 from gestocam.gestures.classifier import Classification, GestureClassifier, Match
@@ -37,6 +40,20 @@ class Inference(Protocol):
     def report(self, process_s: float, dt: float) -> None: ...
 
     def close(self) -> None: ...
+
+
+def watched_gestures(cfg: AppConfig) -> set[GestureName]:
+    """Gestos que se evalúan: activados y con algo asignado (efecto o regreso)."""
+    eff = cfg.effects
+    assigned: set[GestureName] = set(eff.vanish) | set(eff.reactions)
+    if eff.return_gesture:
+        assigned.add(eff.return_gesture)
+    return {g for g in cfg.gestures.enabled if g in assigned}
+
+
+def needs_expressions(cfg: AppConfig) -> bool:
+    """¿Hace falta FaceLandmarker? Solo si se vigila algún gesto de cara."""
+    return bool(watched_gestures(cfg) & FACE_GESTURES)
 
 
 class GestureEngine:
@@ -73,11 +90,18 @@ class VisionProcessor:
         overlay: bool = False,
         on_event: Callable[[GestureEvent], None] | None = None,
         status: StatusWriter | None = None,
+        sounds: SoundPlayer | None = None,
     ) -> None:
         self._cfg = cfg
         self._inference = inference
         self.size = (cfg.output.width, cfg.output.height)
-        self.effects = EffectManager(cfg.effects, self.size)
+        self.sounds = sounds
+        self.effects = EffectManager(
+            cfg.effects,
+            self.size,
+            on_start=self._effect_started if sounds else None,
+        )
+        self._actions: deque[Action] = deque()
         # Solo se evalúan los gestos que tienen algo asignado.
         enabled = [g for g in cfg.gestures.enabled if g in self.effects.gestures]
         self.engine = GestureEngine(cfg.gestures.model_copy(update={"enabled": enabled}))
@@ -92,8 +116,39 @@ class VisionProcessor:
         self._bg_view_request: float | None = None
         self._bg_view_until = -1.0
 
+    def _effect_started(self, name: str, _direction: object) -> None:
+        if self.sounds is not None:
+            self.sounds.play_for_effect(name)
+
     def request_background_capture(self) -> None:
         self._capture_requested = True
+
+    def request_action(self, action: Action) -> None:
+        """Encola una acción sin gesto (tecla o consola); se aplica en el próximo
+        fotograma, desde el hilo de procesado. Se puede llamar desde cualquier hilo."""
+        self._actions.append(action)
+
+    def _apply_actions(self) -> None:
+        while self._actions:
+            action = self._actions.popleft()
+            before = self.effects.state
+            acted = False
+            if action.kind == "effect":
+                acted = self.effects.trigger(action.arg)
+            elif action.kind == "return":
+                acted = self.effects.request_return()
+            elif action.kind == "background":
+                self.request_background_capture()
+                acted = True
+            elif action.kind == "sound" and self.sounds is not None:
+                acted = self.sounds.play(action.arg)
+            log.info("Acción %s%s", action.text, "" if acted else " (sin efecto)")
+            if self._status is not None:
+                if action.kind in ("effect", "return"):
+                    desc = self._describe_action(acted, before)
+                else:
+                    desc = "hecho" if acted else None
+                self._status.event(action.text, desc, source="action")
 
     def toggle_background_view(self, seconds: float = 4.0) -> None:
         """Muestra (o deja de mostrar) en la vista previa el fondo que se usaría al
@@ -105,6 +160,8 @@ class VisionProcessor:
         t = frame.t_capture
         dt = 0.0 if self._last_t is None else min(max(t - self._last_t, 0.0), 0.2)
         self._last_t = t
+        if self._actions:
+            self._apply_actions()
         if self._capture_requested:
             self.background.start_capture(t)
             self._capture_requested = False
@@ -234,6 +291,14 @@ class VisionProcessor:
             background=self.background.source,
             capturing_background=self.background.capture is not None,
             watched=list(self.engine.classifier.order),
+            expression=None
+            if obs.expression is None
+            else {
+                "blink_left": round(obs.expression.blink_left, 2),
+                "blink_right": round(obs.expression.blink_right, 2),
+                "jaw_open": round(obs.expression.jaw_open, 2),
+                "brow_up": round(obs.expression.brow_up, 2),
+            },
         )
 
     def _background_view(self, img: Image, person: np.ndarray | None) -> Image:

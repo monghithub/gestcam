@@ -68,6 +68,8 @@ class ProcessThread(threading.Thread):
         self._processor, self._in, self._out = processor, inp, out
         self._halt, self._source_done, self._stats = stop, source_done, stats
         self.finished = threading.Event()
+        self.screenshot = threading.Event()
+        self.on_screenshot: Callable[[Image, Image], None] | None = None
         self.error: BaseException | None = None
 
     def run(self) -> None:
@@ -85,6 +87,9 @@ class ProcessThread(threading.Thread):
                     self._stats.add(stage, seconds)
                 self._stats.add("process", dt)
                 self._stats.tick("process")
+                if self.screenshot.is_set() and self.on_screenshot is not None:
+                    self.screenshot.clear()
+                    self.on_screenshot(img, frame.image)
                 self._out.put(
                     Frame(
                         img,
@@ -159,6 +164,7 @@ class Pipeline:
         stats: Stats,
         preview: bool = False,
         on_key: Callable[[int], None] | None = None,
+        on_screenshot: Callable[[Image, Image], None] | None = None,
     ) -> None:
         self.stop_event = threading.Event()
         self._on_key = on_key
@@ -175,12 +181,17 @@ class Pipeline:
             self.capture.finished,
             stats,
         )
+        self.process.on_screenshot = on_screenshot
         self.output = OutputThread(
             sink, self._processed, fps, self.stop_event, self.process.finished, stats
         )
 
     def stop(self) -> None:
         self.stop_event.set()
+
+    def request_screenshot(self) -> None:
+        """Guarda el próximo fotograma procesado: lo emitido y la webcam original."""
+        self.process.screenshot.set()
 
     def run(self) -> None:
         """Bloquea hasta que se agota la fuente, se pide parar (stop/SIGINT) o falla un hilo.

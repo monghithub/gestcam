@@ -23,9 +23,12 @@ class StatusWriter:
         self._window_start = time.monotonic()
         self.fps = 0.0
 
-    def event(self, gesture: str, action: str | None) -> None:
-        """Registra un gesto confirmado y lo que ha provocado (None si nada)."""
-        self._events.appendleft({"time": time.time(), "gesture": gesture, "action": action})
+    def event(self, gesture: str, action: str | None, source: str = "gesture") -> None:
+        """Registra un gesto confirmado (o una acción lanzada con tecla o desde la consola,
+        source="action") y lo que ha provocado (None si nada)."""
+        self._events.appendleft(
+            {"time": time.time(), "gesture": gesture, "action": action, "source": source}
+        )
         self._next_write = 0.0  # publicarlo ya
 
     def frame(self, **fields: Any) -> bool:

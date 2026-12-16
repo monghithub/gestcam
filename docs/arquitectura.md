@@ -31,6 +31,10 @@ queda sin imagen.
 | `demo.py` | `--record-test`: escena sintética y guion de efectos |
 | `cli.py` | `run`, `capture-bg`, `record`, `analyze`, `console` |
 | `console/` | Consola web local (`./start.sh`): servidor HTTP de la biblioteca estándar y una página HTML autocontenida |
+| `actions.py` | Acciones sin gesto (efecto, `sound:…`, `screenshot`, `background`, `return`) y tabla de teclas |
+| `audio/` | Sonidos generados por código (`sounds.py`), reproducción con `pacat` (`player.py`) y micro virtual con `pactl` (`mixer.py`) |
+| `keyboard.py` | Atajos globales leyendo `/dev/input` (evdev) sin dependencias, con uso exclusivo opcional |
+| `screenshot.py` | Capturas de pantalla (lo emitido y la webcam) |
 | `live_status.py` | Estado en vivo para la consola (`run --status-file`): gesto, presencia, FPS y eventos, sin imágenes |
 
 ### Consola web
@@ -44,6 +48,15 @@ cámara o de MediaPipe no tumba la consola y parar es exactamente lo mismo que p
 - un JSON que `VisionProcessor` reescribe unas 5 veces por segundo de forma atómica
   (`live_status.StatusWriter`) con la presencia, el gesto en curso y su progreso, las manos y
   la cara detectadas, los FPS y los últimos gestos confirmados.
+
+La consola manda acciones a la emisión por su entrada estándar (`run --control-stdin`, una
+por línea); `VisionProcessor` las encola y las aplica al principio del siguiente fotograma, en
+el hilo de procesado, así que no hace falta sincronizar nada más. Las capturas las guarda el
+hilo de procesado, que es el único que tiene a la vez la imagen original y la procesada. Los
+sonidos de teclas y botonera los reproduce la propia consola (funcionan sin emisión); los de
+los efectos, la emisión al empezar cada efecto. El micro virtual es un sumidero nulo
+(`gestocam_mix`) al que llegan un *loopback* del micrófono real y los sonidos; su monitor se
+publica como la fuente «GestoCam Micro».
 
 SIGUSR1 pide a `run` capturar el fondo (lo mismo que la tecla `b`). La lista de gestos y de
 efectos, y los formularios de parámetros, salen del registro de efectos y de los esquemas de

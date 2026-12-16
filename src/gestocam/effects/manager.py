@@ -8,6 +8,7 @@ Las reacciones (confeti, corazones) se superponen sin cambiar la presencia.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from enum import Enum
 from typing import Any
 
@@ -31,8 +32,15 @@ class Presence(Enum):
 
 
 class EffectManager:
-    def __init__(self, cfg: EffectsConfig, size: tuple[int, int], seed: int | None = None) -> None:
+    def __init__(
+        self,
+        cfg: EffectsConfig,
+        size: tuple[int, int],
+        seed: int | None = None,
+        on_start: Callable[[str, Direction], None] | None = None,
+    ) -> None:
         self._cfg = cfg
+        self._on_start = on_start
         self.size = size
         self._rng = np.random.default_rng(seed)
         for name in [
@@ -72,6 +80,8 @@ class EffectManager:
     def _start(self, name: str, direction: Direction, anchor: tuple[float, float] | None) -> Effect:
         effect = create_effect(name, self._params(name))
         effect.start(EffectContext(direction, self.size, self._rng, anchor))
+        if self._on_start is not None:
+            self._on_start(name, direction)
         return effect
 
     # --- entradas --------------------------------------------------------------------------
@@ -87,9 +97,33 @@ class EffectManager:
                 return True
         elif self.state is Presence.AUSENTE:
             wanted = self._cfg.return_gesture or self.exit_gesture
-            if gesture == wanted:
+            # Si se desapareció con una tecla, vale cualquier gesto de desaparición.
+            if gesture == wanted or (wanted is None and gesture in self._cfg.vanish):
                 self.reappear(anchor)
                 return True
+        return False
+
+    def trigger(self, effect: str, anchor: tuple[float, float] | None = None) -> bool:
+        """Lanza un efecto sin gesto (tecla o consola). Uno de desaparición alterna:
+        desaparece si estás y reaparece si no. Devuelve si ha provocado algo."""
+        if effect not in REGISTRY:
+            raise ValueError(f"Efecto desconocido {effect!r}")
+        if REGISTRY[effect].kind == "reaction":
+            self.react(effect, anchor)
+            return True
+        if self.state is Presence.PRESENTE:
+            self.vanish(effect, anchor)
+            self.exit_gesture = None
+            return True
+        if self.state is Presence.AUSENTE:
+            self.reappear(anchor)
+            return True
+        return False  # en plena transición
+
+    def request_return(self) -> bool:
+        if self.state is Presence.AUSENTE:
+            self.reappear()
+            return True
         return False
 
     def vanish(self, effect: str, anchor: tuple[float, float] | None = None) -> None:

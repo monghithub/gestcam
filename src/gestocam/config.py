@@ -55,15 +55,51 @@ class VisionConfig(_Strict):
 
 
 GestureName = Literal[
-    "two_fingers_forehead", "palms_together", "v_sign", "open_palm", "thumbs_up", "heart_hands"
+    # una o dos manos
+    "two_fingers_forehead",
+    "palms_together",
+    "v_sign",
+    "open_palm",
+    "thumbs_up",
+    "heart_hands",
+    "ok_sign",
+    "index_touch",
+    "both_palms",
+    "horns",
+    "shaka",
+    "three_fingers",
+    "point_up",
+    "fist",
+    # cara
+    "wink_left",
+    "wink_right",
+    "mouth_open",
+    "eyebrows_raised",
 ]
+# Orden de prioridad por defecto: los de dos manos primero (son más específicos), los de
+# cara al final (si hay un gesto de mano, manda la mano).
 ALL_GESTURES: tuple[GestureName, ...] = (
     "palms_together",
     "heart_hands",
+    "index_touch",
+    "both_palms",
     "two_fingers_forehead",
     "v_sign",
+    "ok_sign",
+    "horns",
+    "shaka",
+    "three_fingers",
     "thumbs_up",
+    "point_up",
     "open_palm",
+    "fist",
+    "wink_left",
+    "wink_right",
+    "mouth_open",
+    "eyebrows_raised",
+)
+FACE_GESTURES: frozenset[GestureName] = frozenset(
+    {"wink_left", "wink_right", "mouth_open", "eyebrows_raised"}
 )
 
 
@@ -74,6 +110,18 @@ DEFAULT_HOLD_S: dict[GestureName, float] = {
     "open_palm": 1.0,
     "thumbs_up": 0.6,
     "heart_hands": 0.6,
+    "ok_sign": 0.7,
+    "index_touch": 0.5,
+    "both_palms": 0.8,
+    "horns": 0.7,
+    "shaka": 0.7,
+    "three_fingers": 0.8,
+    "point_up": 1.2,  # postura frecuente al hablar
+    "fist": 1.2,  # ídem
+    "wink_left": 0.5,
+    "wink_right": 0.5,
+    "mouth_open": 0.8,
+    "eyebrows_raised": 0.8,
 }
 
 
@@ -138,6 +186,28 @@ class GestureThresholds(_Strict):
     open_palm_max_tilt: float = Field(
         40,
         description="Desviación máxima (grados) de la mano abierta respecto a la vertical.",
+    )
+    ok_touch_max: float = Field(
+        0.3, description="Distancia máxima entre las yemas de pulgar e índice (signo OK)."
+    )
+    index_touch_max: float = Field(
+        0.35, description="Distancia máxima entre las yemas de los dos índices al chocarlos."
+    )
+    both_palms_wrist_min: float = Field(
+        1.5, description="Separación mínima entre muñecas para «dos palmas abiertas»."
+    )
+    point_up_max_tilt: float = Field(
+        30, description="Desviación máxima (grados) del índice respecto a la vertical."
+    )
+    wink_closed_min: float = Field(
+        0.5, description="Cierre mínimo (0-1) del ojo guiñado (blendshape eyeBlink)."
+    )
+    wink_open_max: float = Field(
+        0.25, description="Cierre máximo (0-1) del otro ojo, que debe seguir abierto."
+    )
+    mouth_open_min: float = Field(0.55, description="Apertura mínima de la boca (jawOpen, 0-1).")
+    eyebrows_raised_min: float = Field(
+        0.6, description="Elevación mínima de las cejas (browInnerUp, 0-1)."
     )
 
 
@@ -213,8 +283,16 @@ DEFAULT_VANISH: dict[GestureName, str] = {
     "palms_together": "kawarimi",
     "v_sign": "stardust",
     "open_palm": "cloak",
+    "ok_sign": "scanner",
 }
-DEFAULT_REACTIONS: dict[GestureName, str] = {"thumbs_up": "confetti", "heart_hands": "hearts"}
+DEFAULT_REACTIONS: dict[GestureName, str] = {
+    "thumbs_up": "confetti",
+    "heart_hands": "hearts",
+    "index_touch": "lightning",
+    "horns": "fireworks",
+    "wink_left": "twinkle",
+    "wink_right": "twinkle",
+}
 
 
 class EffectsConfig(_Strict):
@@ -245,6 +323,95 @@ class EffectsConfig(_Strict):
     )
 
 
+class ScreenshotConfig(_Strict):
+    """Capturas de pantalla: solo se guardan cuando se piden (botón, tecla o atajo)."""
+
+    dir: Path | None = Field(
+        None, description="Carpeta de destino. null = ~/Imágenes/GestoCam (carpeta XDG)."
+    )
+    output: bool = Field(True, description="Guardar lo que se emite (con efectos).")
+    webcam: bool = Field(True, description="Guardar la imagen original de la webcam.")
+
+
+DEFAULT_EFFECT_SOUNDS: dict[str, str | None] = {
+    "fade": "whoosh",
+    "instant_transmission": "teleport",
+    "kawarimi": "poof",
+    "stardust": "sparkle",
+    "cloak": "shimmer",
+    "confetti": "fanfare",
+    "hearts": "chime",
+    "scanner": "scan",
+    "glitch": "glitch",
+    "lightning": "zap",
+    "fireworks": "boom",
+    "twinkle": "twinkle",
+}
+
+
+class AudioConfig(_Strict):
+    """Sonidos generados por código. Se oyen por los altavoces y, con el micro virtual
+    activo, se mezclan con tu micrófono para que los oigan en la reunión."""
+
+    enabled: bool = Field(True, description="Reproducir sonidos.")
+    volume: float = Field(0.7, ge=0, le=1, description="Volumen de los efectos (0-1).")
+    speakers: bool = Field(True, description="Oírlos también por tus altavoces.")
+    virtual_mic: bool = Field(
+        False, description="Crear «GestoCam Micro» al arrancar la consola (y quitarlo al pararla)."
+    )
+    mic_source: str | None = Field(
+        None,
+        description="Micrófono real que se mezcla en «GestoCam Micro». null = el predeterminado.",
+    )
+    effect_sounds: dict[str, str | None] = Field(
+        default_factory=lambda: dict(DEFAULT_EFFECT_SOUNDS),
+        description="Efecto -> sonido que suena al lanzarlo (null o ausente = ninguno).",
+    )
+
+
+DEFAULT_KEY_BINDINGS: dict[str, str] = {
+    "KP1": "instant_transmission",
+    "KP2": "kawarimi",
+    "KP3": "stardust",
+    "KP4": "cloak",
+    "KP5": "glitch",
+    "KP6": "confetti",
+    "KP7": "hearts",
+    "KP8": "lightning",
+    "KP9": "fireworks",
+    "KP0": "return",
+    "KPDOT": "screenshot",
+    "KPPLUS": "sound:applause",
+    "KPMINUS": "sound:rimshot",
+    "KPASTERISK": "sound:airhorn",
+    "KPSLASH": "sound:ding",
+    "KPENTER": "sound:drumroll",
+}
+
+
+class KeysConfig(_Strict):
+    """Atajos de teclado que lanzan acciones (efectos, sonidos, captura...)."""
+
+    mode: Literal["off", "focus", "global", "both"] = Field(
+        "focus",
+        description="off: sin atajos; focus: con la consola o la vista previa enfocadas; "
+        "global: en todo el sistema (lee /dev/input, requiere permiso); both: ambos.",
+    )
+    device: str | None = Field(
+        None, description="Teclado para los atajos globales (nombre). null = todos."
+    )
+    grab: bool = Field(
+        False,
+        description="Uso exclusivo del teclado elegido: sus teclas no llegan a otras "
+        "aplicaciones. Solo para un teclado dedicado.",
+    )
+    bindings: dict[str, str] = Field(
+        default_factory=lambda: dict(DEFAULT_KEY_BINDINGS),
+        description="Tecla -> acción: nombre de efecto, sound:<sonido>, screenshot, "
+        "background (capturar fondo) o return (reaparecer).",
+    )
+
+
 class PerformanceConfig(_Strict):
     adaptive: bool = Field(
         True,
@@ -270,6 +437,9 @@ class AppConfig(_Strict):
     background: BackgroundConfig = Field(default_factory=BackgroundConfig)
     effects: EffectsConfig = Field(default_factory=EffectsConfig)
     performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
+    screenshots: ScreenshotConfig = Field(default_factory=ScreenshotConfig)
+    audio: AudioConfig = Field(default_factory=AudioConfig)
+    keys: KeysConfig = Field(default_factory=KeysConfig)
     stats: StatsConfig = Field(default_factory=StatsConfig)
 
 

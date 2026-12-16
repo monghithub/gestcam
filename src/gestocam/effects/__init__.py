@@ -8,10 +8,15 @@ from typing import Any
 from gestocam.effects.base import Effect
 from gestocam.effects.cloak import Cloak
 from gestocam.effects.fade import Fade
+from gestocam.effects.fireworks import Fireworks
+from gestocam.effects.glitch import Glitch
 from gestocam.effects.instant_transmission import InstantTransmission
 from gestocam.effects.kawarimi import Kawarimi
+from gestocam.effects.lightning import Lightning
 from gestocam.effects.reactions import Confetti, Hearts
+from gestocam.effects.scanner import Scanner
 from gestocam.effects.stardust import Stardust
+from gestocam.effects.twinkle import Twinkle
 
 # fmt: off
 _EFFECTS: tuple[type[Effect], ...] = (
@@ -22,6 +27,11 @@ _EFFECTS: tuple[type[Effect], ...] = (
     Cloak,
     Confetti,
     Hearts,
+    Scanner,
+    Glitch,
+    Lightning,
+    Fireworks,
+    Twinkle,
 )
 # fmt: on
 

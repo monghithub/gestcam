@@ -88,3 +88,30 @@ La cámara virtual no depende de la vista previa.
 
 `uv run scripts/fetch_models.py` (con `--force` para volver a descargar). Es la única orden
 que accede a la red.
+
+## Los atajos globales no funcionan
+
+- La consola dice que no puede leer los teclados: ejecuta una vez
+  `sudo scripts/setup_keyboard_access.sh`. Instala una regla udev que da acceso a los teclados
+  al usuario con sesión activa; no hace falta reiniciar la sesión.
+- Usas input-remapper u otra herramienta que reasigna teclas: elige en la consola el teclado
+  virtual que crea (por ejemplo «input-remapper keyboard») o el físico, según dónde quieras
+  leer las teclas.
+- El teclado numérico escribe cifras además de lanzar efectos: es lo normal sin uso exclusivo
+  (las teclas siguen llegando a la aplicación activa). Para evitarlo, usa un teclado dedicado
+  con «uso exclusivo», o asigna teclas que no escriban (F13-F24, Pausa…).
+
+## Los sonidos no se oyen en la reunión
+
+- Comprueba que «GestoCam Micro» está activo en la consola y elegido como micrófono en
+  Teams/Zoom/Meet (en Chrome: icono del candado → Micrófono).
+- Si tu voz no se oye, revisa el «Micrófono real» elegido en la consola.
+- Hace falta `pactl`/`pacat` (paquete `pulseaudio-utils`, también con PipeWire).
+- Eco o sonidos duplicados: usa auriculares o desmarca «Oírlos por mis altavoces».
+
+## Los guiños no se detectan (o se confunden)
+
+- Mira en «En directo» los medidores de ojos: el ojo guiñado debe pasar de
+  `wink_closed_min` (0,5) y el otro quedarse por debajo de `wink_open_max` (0,25). Con gafas
+  o poca luz puede hacer falta bajar `wink_closed_min` en «Umbrales de los gestos».
+- Falta el modelo: `uv run scripts/fetch_models.py` descarga `face_landmarker.task`.

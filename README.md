@@ -43,6 +43,35 @@ Desde la consola puedes:
 - **Ver qué está pasando**: presencia, gesto en curso con su barra de mantenimiento, manos y
   cara detectadas, FPS, últimos gestos confirmados con lo que han provocado y el registro.
 - **Capturar el fondo** (durante la emisión equivale a la tecla `b`).
+- **Lanzar sin gesto** cualquier efecto o sonido, reaparecer, y hacer **capturas de pantalla**
+  (📸): se guardan a la vez lo que se emite y la imagen original de la webcam, en
+  `~/Imágenes/GestoCam/` (configurable en «Avanzado»).
+- **Atajos de teclado** y **sonidos con micro virtual** (ver abajo).
+
+### Sonidos y micro virtual «GestoCam Micro»
+
+Cada efecto tiene un sonido (generado por código, sin ficheros) y hay una botonera con 19
+sonidos más: aplausos, ba-dum-tss, bocina, redoble, risas… Para que se oigan **en la reunión**,
+pulsa «Activar GestoCam Micro» en la consola y elige **GestoCam Micro** como micrófono en
+Teams, Zoom o Meet: lleva tu voz (el micrófono real que elijas) mezclada con los sonidos. Se
+crea con `pactl` (PipeWire o PulseAudio) y se quita al desactivarlo o al parar la consola.
+«Oírlos por mis altavoces» hace que también los oigas tú; con altavoces en vez de
+auriculares, tu micro los recogerá además por el aire.
+
+### Atajos de teclado
+
+Por defecto, el **teclado numérico** lanza acciones: `1`-`4` desaparición (traslación,
+Kawarimi, polvo de estrellas, capa), `5` glitch, `6`-`9` reacciones (confeti, corazones, rayo,
+fuegos), `0` reaparecer, `.` captura de pantalla, `+ - * / Intro` sonidos. Todo se reasigna en
+la consola («Añadir tecla» y pulsarla). Dónde funcionan:
+
+- **Con la consola o la vista previa enfocadas** (por defecto, sin permisos especiales).
+- **En todo el sistema**, también con Teams en primer plano y en Wayland. Lee los teclados de
+  `/dev/input`, así que necesita permiso una sola vez:
+  `sudo scripts/setup_keyboard_access.sh` (regla udev solo para teclados; se quita con
+  `--remove`). Puedes limitarlo a un teclado concreto y, si es uno **dedicado** a GestoCam,
+  marcar «uso exclusivo» para que sus teclas no lleguen a ninguna otra aplicación. Admite
+  `F13`-`F24`, habituales en los teclados de macros.
 
 Solo escucha en `127.0.0.1` (puerto `GESTOCAM_CONSOLE_PORT`, por defecto 8765) y no usa
 recursos de red. `./start.sh --no-browser` no abre el navegador; `gestocam console` la
@@ -58,6 +87,7 @@ uv run gestocam run --input demo.mp4 --dry-run --preview   # sin webcam
 uv run gestocam run --camera /dev/video2                   # elegir otra webcam
 uv run gestocam run --preview --overlay   # landmarks y gesto en curso, solo en la vista previa
 uv run gestocam run --no-vision                            # paso directo, sin modelos
+echo stardust | uv run gestocam run --control-stdin        # acciones por la entrada estándar
 ```
 
 ### Gestos y efectos
@@ -70,6 +100,17 @@ uv run gestocam run --no-vision                            # paso directo, sin m
 | `open_palm` | Mano abierta, palma a la cámara, vertical | 1,0 s | Capa de invisibilidad con reflejo de cristal |
 | `thumbs_up` | Puño con el pulgar hacia arriba | 0,6 s | Confeti (no te hace desaparecer) |
 | `heart_hands` | Índices unidos arriba y pulgares abajo | 0,6 s | Corazones (no te hace desaparecer) |
+| `ok_sign` | Pulgar e índice en círculo, los otros tres estirados | 0,7 s | Escáner: te congelas y una línea de luz te borra de arriba abajo |
+| `index_touch` | Las dos manos señalando, yemas de los índices juntas | 0,5 s | Rayo (reacción) |
+| `horns` | Índice y meñique estirados, corazón y anular plegados | 0,7 s | Fuegos artificiales (reacción) |
+| `wink_left` / `wink_right` | Guiño con un ojo, el otro abierto | 0,5 s | Estrella de guiño junto al ojo (reacción) |
+| `both_palms`, `shaka`, `three_fingers`, `mouth_open`, `eyebrows_raised` | Dos palmas abiertas, «hang loose», tres dedos, boca muy abierta, cejas arriba | 0,7-0,8 s | Sin asignar: elige efecto en la consola |
+| `point_up`, `fist` | Índice arriba, puño | 1,2 s | Sin asignar: son posturas frecuentes al hablar |
+
+Hay además un efecto de desaparición **Glitch** (la señal se corta a bloques) sin gesto
+asignado, y todos los efectos se pueden lanzar con una tecla o desde la consola. Los gestos de
+cara usan el modelo FaceLandmarker, que solo se carga si alguno tiene efecto asignado (cuesta
+unos 8 ms por fotograma).
 
 Para volver, repite el mismo gesto (configurable con `effects.return_gesture`); el efecto se
 reproduce al revés. `effects.auto_return_s` te hace volver solo pasado un tiempo.

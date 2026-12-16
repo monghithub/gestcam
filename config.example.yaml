@@ -32,9 +32,9 @@ vision:
   # Detectar la cara cada N fotogramas.
   face_every: 2
 gestures:
-  enabled: [palms_together, heart_hands, two_fingers_forehead, v_sign, thumbs_up, open_palm]
+  enabled: [palms_together, heart_hands, index_touch, both_palms, two_fingers_forehead, v_sign, ok_sign, horns, shaka, three_fingers, thumbs_up, point_up, open_palm, fist, wink_left, wink_right, mouth_open, eyebrows_raised]
   # Si varios gestos coinciden en un fotograma, gana el primero de la lista.
-  priority: [palms_together, heart_hands, two_fingers_forehead, v_sign, thumbs_up, open_palm]
+  priority: [palms_together, heart_hands, index_touch, both_palms, two_fingers_forehead, v_sign, ok_sign, horns, shaka, three_fingers, thumbs_up, point_up, open_palm, fist, wink_left, wink_right, mouth_open, eyebrows_raised]
   # Tiempo de mantenimiento (s) para confirmar cada gesto.
   hold_s:
     two_fingers_forehead: 0.8
@@ -43,6 +43,18 @@ gestures:
     open_palm: 1.0
     thumbs_up: 0.6
     heart_hands: 0.6
+    ok_sign: 0.7
+    index_touch: 0.5
+    both_palms: 0.8
+    horns: 0.7
+    shaka: 0.7
+    three_fingers: 0.8
+    point_up: 1.2
+    fist: 1.2
+    wink_left: 0.5
+    wink_right: 0.5
+    mouth_open: 0.8
+    eyebrows_raised: 0.8
   # Fotogramas consecutivos mínimos (histéresis).
   min_frames: 5
   # Fotogramas sin el gesto tolerados sin reiniciar el mantenimiento.
@@ -84,6 +96,22 @@ gestures:
     thumbs_up_max_tilt: 35
     # Desviación máxima (grados) de la mano abierta respecto a la vertical.
     open_palm_max_tilt: 40
+    # Distancia máxima entre las yemas de pulgar e índice (signo OK).
+    ok_touch_max: 0.3
+    # Distancia máxima entre las yemas de los dos índices al chocarlos.
+    index_touch_max: 0.35
+    # Separación mínima entre muñecas para «dos palmas abiertas».
+    both_palms_wrist_min: 1.5
+    # Desviación máxima (grados) del índice respecto a la vertical.
+    point_up_max_tilt: 30
+    # Cierre mínimo (0-1) del ojo guiñado (blendshape eyeBlink).
+    wink_closed_min: 0.5
+    # Cierre máximo (0-1) del otro ojo, que debe seguir abierto.
+    wink_open_max: 0.25
+    # Apertura mínima de la boca (jawOpen, 0-1).
+    mouth_open_min: 0.55
+    # Elevación mínima de las cejas (browInnerUp, 0-1).
+    eyebrows_raised_min: 0.6
 background:
   # plate: fondo capturado (capture-bg o --capture-bg); image: imagen propia; blur: fondo reconstruido y desenfocado (sin captura previa).
   mode: plate
@@ -112,10 +140,15 @@ effects:
     palms_together: kawarimi
     v_sign: stardust
     open_palm: cloak
+    ok_sign: scanner
   # Gesto -> reacción (no cambia la presencia).
   reactions:
     thumbs_up: confetti
     heart_hands: hearts
+    index_touch: lightning
+    horns: fireworks
+    wink_left: twinkle
+    wink_right: twinkle
   # Gesto para reaparecer. null = el mismo con el que se desapareció.
   return_gesture: null
   # Efecto de reaparición. null = el de salida, invertido.
@@ -131,6 +164,63 @@ performance:
   budget_ms: 30.0
   # Escalones de resolución de inferencia, de mayor a menor.
   inference_heights: [480, 384, 320, 256]
+screenshots:
+  # Carpeta de destino. null = ~/Imágenes/GestoCam (carpeta XDG).
+  dir: null
+  # Guardar lo que se emite (con efectos).
+  output: true
+  # Guardar la imagen original de la webcam.
+  webcam: true
+audio:
+  # Reproducir sonidos.
+  enabled: true
+  # Volumen de los efectos (0-1).
+  volume: 0.7
+  # Oírlos también por tus altavoces.
+  speakers: true
+  # Crear «GestoCam Micro» al arrancar la consola (y quitarlo al pararla).
+  virtual_mic: false
+  # Micrófono real que se mezcla en «GestoCam Micro». null = el predeterminado.
+  mic_source: null
+  # Efecto -> sonido que suena al lanzarlo (null o ausente = ninguno).
+  effect_sounds:
+    fade: whoosh
+    instant_transmission: teleport
+    kawarimi: poof
+    stardust: sparkle
+    cloak: shimmer
+    confetti: fanfare
+    hearts: chime
+    scanner: scan
+    glitch: glitch
+    lightning: zap
+    fireworks: boom
+    twinkle: twinkle
+keys:
+  # off: sin atajos; focus: con la consola o la vista previa enfocadas; global: en todo el sistema (lee /dev/input, requiere permiso); both: ambos.
+  mode: focus
+  # Teclado para los atajos globales (nombre). null = todos.
+  device: null
+  # Uso exclusivo del teclado elegido: sus teclas no llegan a otras aplicaciones. Solo para un teclado dedicado.
+  grab: false
+  # Tecla -> acción: nombre de efecto, sound:<sonido>, screenshot, background (capturar fondo) o return (reaparecer).
+  bindings:
+    KP1: instant_transmission
+    KP2: kawarimi
+    KP3: stardust
+    KP4: cloak
+    KP5: glitch
+    KP6: confetti
+    KP7: hearts
+    KP8: lightning
+    KP9: fireworks
+    KP0: return
+    KPDOT: screenshot
+    KPPLUS: sound:applause
+    KPMINUS: sound:rimshot
+    KPASTERISK: sound:airhorn
+    KPSLASH: sound:ding
+    KPENTER: sound:drumroll
 stats:
   # Cada cuánto se registran estadísticas.
   interval_s: 2.0

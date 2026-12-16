@@ -103,6 +103,24 @@
   legend { color: var(--muted); font-size: 12px; padding: 0 6px; }
   .formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 14px; }
 
+  /* Botonera */
+  .pad { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pad button { font-weight: 500; padding: 6px 10px; font-size: 13px; }
+  .pad button.vanish { border-color: rgba(108,182,255,.45); }
+  .pad button.reaction { border-color: rgba(255,179,71,.45); }
+  button kbd, td kbd { font: 11px ui-monospace, monospace; background: #0b0d10; border: 1px solid var(--line);
+    border-radius: 4px; padding: 0 4px; margin-left: 6px; color: var(--muted); }
+  .pad h3 { width: 100%; font-size: 12px; color: var(--muted); font-weight: 600; margin: 8px 0 0; }
+  button.shot { font-size: 15px; padding: 9px 16px; }
+  .meters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .meter span { font-size: 11.5px; color: var(--muted); }
+  .meter i { display: block; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; margin-top: 3px; }
+  .meter i b { display: block; height: 100%; background: var(--accent2); width: 0; transition: width .15s; }
+  .chip.face { font-style: italic; }
+  .kind.face { background: rgba(200,140,255,.15); color: #c99bff; }
+  .learn { color: var(--warn); font-weight: 600; }
+  .ok-text { color: var(--ok); } .bad-text { color: var(--bad); }
+
   /* Barra de guardado */
   .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: #12151b; border-top: 1px solid var(--line);
     padding: 10px 22px; display: flex; gap: 10px; align-items: center; z-index: 6; }
@@ -159,6 +177,17 @@
     </section>
 
     <section>
+      <h2>Lanzar <span class="right hint">también sin gesto</span></h2>
+      <div class="row" style="margin-bottom:8px">
+        <button class="primary shot" id="btn-shot" title="Guarda lo que se emite y la imagen de la webcam">📸 Captura de pantalla</button>
+        <button id="btn-return">Reaparecer</button>
+        <span class="hint" id="shot-dir"></span>
+      </div>
+      <div class="pad" id="pad-effects"></div>
+      <div class="pad" id="pad-sounds"></div>
+    </section>
+
+    <section>
       <h2>En directo <span class="right hint" id="live-note"></span></h2>
       <div class="presence" id="presence">—</div>
       <div class="kpis">
@@ -168,6 +197,12 @@
         <div class="kpi"><b id="k-speed">—</b><span>Velocidad mano</span></div>
       </div>
       <div class="chips" id="chips"></div>
+      <div class="meters" id="meters" style="display:none">
+        <div class="meter"><span>Ojo izq. cerrado</span><i><b id="m-bl"></b></i></div>
+        <div class="meter"><span>Ojo der. cerrado</span><i><b id="m-br"></b></i></div>
+        <div class="meter"><span>Boca abierta</span><i><b id="m-jaw"></b></i></div>
+        <div class="meter"><span>Cejas arriba</span><i><b id="m-brow"></b></i></div>
+      </div>
       <div class="hint" style="margin-top:8px" id="bginfo"></div>
       <ul class="events" id="events"></ul>
     </section>
@@ -197,6 +232,43 @@
     </section>
 
     <section>
+      <h2>Atajos de teclado <span class="right hint" id="keys-status"></span></h2>
+      <div class="formgrid">
+        <label class="field"><span>Dónde funcionan</span>
+          <select id="keys-mode">
+            <option value="off">Desactivados</option>
+            <option value="focus">Con la consola o la vista previa enfocadas</option>
+            <option value="global">En todo el sistema (también en Teams)</option>
+            <option value="both">Ambos</option>
+          </select></label>
+        <label class="field"><span>Teclado para los atajos globales</span><select id="keys-device"></select></label>
+        <label class="check" title="Sus teclas dejan de llegar a otras aplicaciones"><input type="checkbox" id="keys-grab">
+          <span>Uso exclusivo<small>Para un teclado dedicado: sus teclas solo sirven a GestoCam</small></span></label>
+      </div>
+      <div id="keys-banner"></div>
+      <table style="margin-top:6px">
+        <thead><tr><th>Tecla</th><th>Acción</th><th></th></tr></thead>
+        <tbody id="bindings"></tbody>
+      </table>
+      <div class="row" style="margin-top:10px">
+        <button id="btn-learn">＋ Añadir tecla (púlsala)</button>
+        <button id="btn-keys-default">Teclado numérico por defecto</button>
+        <span id="learn-msg" class="learn"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Audio y micro virtual <span class="right hint" id="mic-status"></span></h2>
+      <p class="hint" style="margin-top:-4px">«GestoCam Micro» mezcla tu micrófono con los sonidos de los efectos.
+        Elígelo como micrófono en Teams, Zoom o Meet. Con altavoces (sin auriculares) tu micro también recogerá los sonidos.</p>
+      <div class="formgrid">
+        <label class="field"><span>Micrófono real</span><select id="mic-source"></select></label>
+        <div class="field"><span>&nbsp;</span><button id="btn-mic">Activar GestoCam Micro</button></div>
+      </div>
+      <div id="audio-form"></div>
+    </section>
+
+    <section>
       <h2>Parámetros de los efectos</h2>
       <div id="effect-params"></div>
     </section>
@@ -214,6 +286,7 @@
       <details><summary>Cámara virtual</summary><div id="output-form"></div></details>
       <details><summary>Detección (MediaPipe)</summary><div id="vision-form"></div></details>
       <details><summary>Rendimiento</summary><div id="performance-form"></div></details>
+      <details><summary>Capturas de pantalla</summary><div id="screenshots-form"></div></details>
     </section>
   </div>
 </main>
@@ -325,6 +398,16 @@ const LABELS = {
   face_every: "Cara cada N fotogramas", adaptive: "Resolución adaptativa", budget_ms: "Presupuesto (ms)",
   inference_heights: "Escalones de inferencia", duration_s: "Duración (s)", speed_lines: "Líneas de velocidad",
   substitute: "Sustituto", puffs: "Bocanadas de humo", particles: "Partículas", life_s: "Vida (s)",
+  dir: "Carpeta", output: "Guardar lo emitido", webcam: "Guardar la webcam",
+  enabled: "Sonidos activados", volume: "Volumen", speakers: "Oírlos por mis altavoces",
+  virtual_mic: "Crear GestoCam Micro al arrancar la consola", line_px: "Grosor de la línea (px)",
+  tint: "Tinte", band_px: "Franja que se deshace (px)", block_px: "Tamaño de bloque (px)",
+  max_shift: "Desplazamiento máximo", rgb_split_px: "Separación RGB (px)", bolts: "Rayos",
+  flash: "Destello", rockets: "Cohetes", sparks: "Chispas por cohete", size: "Tamaño",
+  ok_touch_max: "OK: distancia pulgar-índice", index_touch_max: "Chocar índices: distancia",
+  both_palms_wrist_min: "Dos palmas: separación", point_up_max_tilt: "Índice arriba: inclinación",
+  wink_closed_min: "Guiño: cierre mínimo", wink_open_max: "Guiño: el otro ojo, máx.",
+  mouth_open_min: "Boca abierta: mínimo", eyebrows_raised_min: "Cejas arriba: mínimo",
   color: "Color", refraction_px: "Refracción (px)", shimmer: "Brillo", count: "Cantidad", opacity: "Opacidad",
 };
 function humanize(name) { return LABELS[name] ?? name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()); }
@@ -442,7 +525,7 @@ function renderGestures() {
         cfg.gestures.enabled = e.target.checked ? [...cfg.gestures.enabled, g] : cfg.gestures.enabled.filter((x) => x !== g);
         markDirty(); renderGestures();
       } })),
-      el("td", {}, el("div", { class: "name" }, info.label, kind ? el("span", { class: "kind " + kind, text: kind === "vanish" ? "desaparición" : "reacción" }) : null),
+      el("td", {}, el("div", { class: "name" }, info.label, info.face ? el("span", { class: "kind face", text: "cara" }) : null, kind ? el("span", { class: "kind " + kind, text: kind === "vanish" ? "desaparición" : "reacción" }) : null),
         el("div", { class: "how", text: info.how })),
       el("td", { class: "eff" }, effectSelect(eff, (v) => { assign(g, v); markDirty(); renderGestures(); })),
       el("td", { class: "hold" }, el("input", { type: "number", min: 0.1, max: 5, step: 0.1,
@@ -489,6 +572,14 @@ function renderEffectParams() {
         : el("label", { class: "field" }, el("span", { text: humanize(name) + (name === "color" ? " (BGR en la config)" : "") }), input,
             el("span", { class: "desc", text: "por defecto: " + JSON.stringify(prop.default) })));
     }
+    const soundSel = el("select", { onchange: (ev) => {
+        const v = ev.target.value;
+        if (v) cfg.audio.effect_sounds[e.name] = v; else cfg.audio.effect_sounds[e.name] = null;
+        markDirty();
+      } }, el("option", { value: "", text: "— sin sonido —" }),
+      META.sounds.map((x) => el("option", { value: x.name, text: x.label, selected: cfg.audio.effect_sounds[e.name] === x.name })));
+    grid.prepend(el("label", { class: "field" }, el("span", { text: "Sonido" }), soundSel,
+      el("span", { class: "desc" }, el("button", { class: "small", onclick: (ev) => { ev.preventDefault(); if (soundSel.value) runAction("sound:" + soundSel.value); } }, "▶ probar"))));
     box.append(el("details", {},
       el("summary", {}, e.label, el("span", { class: "kind " + e.kind, text: e.kind === "vanish" ? "desaparición" : "reacción" }),
         el("span", { class: "hint", text: used.length ? "· " + used.join(", ") : "· sin gesto asignado" })),
@@ -507,6 +598,10 @@ function renderForms() {
   $("output-form").replaceChildren(schemaForm(d.OutputConfig, ["output"]));
   $("vision-form").replaceChildren(schemaForm(d.VisionConfig, ["vision"]));
   $("performance-form").replaceChildren(schemaForm(d.PerformanceConfig, ["performance"]));
+  $("screenshots-form").replaceChildren(schemaForm(d.ScreenshotConfig, ["screenshots"]));
+  $("audio-form").replaceChildren(schemaForm(d.AudioConfig, ["audio"], ["effect_sounds", "mic_source"]));
+  renderKeys();
+  renderPad();
   markDirty();
 }
 
@@ -537,6 +632,7 @@ function renderStatus() {
   else { st.textContent = "Detenido"; st.className = "pill"; }
   $("uptime").textContent = running && proc.started ? "desde hace " + fmtDur(Date.now() / 1000 - proc.started) : "";
   $("cfgpath").textContent = checks.config_path;
+  $("shot-dir").textContent = "→ " + checks.screenshots_dir;
   $("btn-start").disabled = running;
   $("btn-stop").disabled = !running;
   $("btn-restart").disabled = !(running && proc.mode === "run");
@@ -547,9 +643,29 @@ function renderStatus() {
   markDirty();
 }
 
+function renderEvents(live) {
+  const evs = [
+    ...((live && live.events) || []).map((ev) => ({ time: ev.time,
+      what: ev.source === "action" ? actionLabel(ev.gesture) : gestureLabel(ev.gesture),
+      how: ev.source === "action" ? "acción" : "gesto", result: ev.action })),
+    ...RECENT.filter((r) => !(r.result === "enviado a la emisión" && r.action !== "screenshot"))
+      .map((r) => ({ time: r.time, what: actionLabel(r.action), how: r.source, result: r.result })),
+  ].sort((a, b) => b.time - a.time).slice(0, 20);
+  $("events").replaceChildren(...evs.map((ev) => el("li", {},
+    el("time", { text: fmtTime(ev.time) }), el("span", { text: ev.what }), el("span", { class: "hint", text: ev.how }),
+    ev.result ? el("span", { class: "act", text: ev.result.replace(/\((\w+)\)/, (_, n) => "· " + effectLabel(n)) })
+      : el("span", { class: "none", text: "sin efecto", title: "No estaba asignado en ese estado o la emisión estaba en enfriamiento" }))));
+}
 function renderLive(live) {
   const chips = $("chips");
   const note = $("live-note");
+  renderEvents(live);
+  const ex = live && live.expression;
+  $("meters").style.display = ex ? "" : "none";
+  if (ex) {
+    $("m-bl").style.width = ex.blink_left * 100 + "%"; $("m-br").style.width = ex.blink_right * 100 + "%";
+    $("m-jaw").style.width = ex.jaw_open * 100 + "%"; $("m-brow").style.width = ex.brow_up * 100 + "%";
+  }
   if (!live) {
     $("presence").textContent = "—"; $("presence").className = "presence";
     for (const k of ["fps", "hands", "face", "speed"]) $("k-" + k).textContent = "—";
@@ -570,16 +686,12 @@ function renderLive(live) {
   chips.replaceChildren(...META.gestures.map((g) => {
     const watched = (live.watched || []).includes(g.name);
     const cur = live.gesture === g.name;
-    const c = el("span", { class: "chip" + (watched ? " watched" : "") + ((live.matches || []).includes(g.name) ? " match" : "") + (cur ? " current" : ""),
+    const c = el("span", { class: "chip" + (g.face ? " face" : "") + (watched ? " watched" : "") + ((live.matches || []).includes(g.name) ? " match" : "") + (cur ? " current" : ""),
       title: watched ? "Se está vigilando" : "Sin efecto asignado o desactivado" }, g.label, el("span", { class: "bar" }));
     if (cur) c.lastChild.style.width = Math.round(live.progress * 100) + "%";
     return c;
   }));
   $("bginfo").textContent = (live.capturing_background ? "Capturando fondo… " : "") + "Fondo: " + live.background;
-  $("events").replaceChildren(...(live.events || []).map((ev) => el("li", {},
-    el("time", { text: fmtTime(ev.time) }), el("span", { text: gestureLabel(ev.gesture) }),
-    ev.action ? el("span", { class: "act", text: ev.action.replace(/\((\w+)\)/, (_, n) => "· " + effectLabel(n)) })
-      : el("span", { class: "none", text: "sin efecto", title: "No estaba asignado en ese estado o la emisión estaba en enfriamiento" }))));
 }
 
 function logClass(t) {
@@ -596,7 +708,11 @@ async function pollLogs() {
     if (d.lines.length) {
       const box = $("log");
       const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
-      for (const l of d.lines) box.append(el("span", { class: logClass(l.text), text: l.text + "\n" }));
+      for (const l of d.lines) {
+        box.append(el("span", { class: logClass(l.text), text: l.text + "\n" }));
+        const m = l.text.match(/Captura guardada: (.*)$/);
+        if (m && logAfter) toast("📸 Captura guardada:\n" + m[1].split(", ").join("\n"));
+      }
       while (box.childNodes.length > 1500) box.firstChild.remove();
       if (stick) box.scrollTop = box.scrollHeight;
       logAfter = d.last;
@@ -606,11 +722,150 @@ async function pollLogs() {
 async function pollStatus() {
   try {
     const d = await api("/api/status");
-    proc = d.process; checks = d.checks;
+    proc = d.process; checks = d.checks; AUDIO = d.audio; KEYB = d.keyboard; RECENT = d.recent || [];
     renderStatus();
+    renderKeyStatus();
+    if (!$("mic-source").matches(":focus")) renderAudio();
   } catch (e) {
     $("state").textContent = "Consola sin conexión"; $("state").className = "pill err";
   }
+}
+
+/* ---------- acciones, botonera y atajos ---------- */
+let DEVICES = { keyboards: [], sources: [], default_source: null }, AUDIO = null, KEYB = null, RECENT = [];
+let learning = null;
+
+async function runAction(action, source = "consola") {
+  try { await api("/api/action", "POST", { action, source }); }
+  catch (e) { toast(e.message, "bad"); }
+  pollStatus();
+}
+function actionLabel(a) {
+  if (!a) return "—";
+  if (a.startsWith("sound:")) return "🔊 " + (META.sounds.find((x) => x.name === a.slice(6))?.label ?? a);
+  const sp = META.special_actions.find((x) => x.name === a);
+  if (sp) return sp.label;
+  return effectLabel(a);
+}
+function keysFor(action) {
+  return Object.entries(cfg.keys.bindings).filter(([, a]) => a === action).map(([k]) => k);
+}
+function renderPad() {
+  const kbd = (a) => keysFor(a).map((k) => el("kbd", { text: k }));
+  $("pad-effects").replaceChildren(el("h3", { text: "Efectos" }), ...META.effects.map((e) =>
+    el("button", { class: e.kind, title: e.kind === "vanish" ? "Desaparecer / reaparecer" : "Reacción",
+      onclick: () => runAction(e.name) }, e.label, ...kbd(e.name))));
+  $("pad-sounds").replaceChildren(el("h3", { text: "Sonidos (se oyen en la reunión con GestoCam Micro)" }), ...META.sounds.map((x) =>
+    el("button", { onclick: () => runAction("sound:" + x.name) }, "🔊 " + x.label, ...kbd("sound:" + x.name))));
+  $("btn-shot").replaceChildren("📸 Captura de pantalla", ...kbd("screenshot"));
+}
+function actionSelect(value, onChange) {
+  return el("select", { onchange: (e) => onChange(e.target.value) },
+    el("optgroup", { label: "Efectos" }, META.effects.map((e) => el("option", { value: e.name, text: e.label, selected: e.name === value }))),
+    el("optgroup", { label: "Sonidos" }, META.sounds.map((x) => el("option", { value: "sound:" + x.name, text: x.label, selected: "sound:" + x.name === value }))),
+    el("optgroup", { label: "Otras" }, META.special_actions.map((x) => el("option", { value: x.name, text: x.label, selected: x.name === value }))));
+}
+function renderKeys() {
+  const k = cfg.keys;
+  $("keys-mode").value = k.mode;
+  $("keys-mode").onchange = (e) => { k.mode = e.target.value; markDirty(); renderKeys(); };
+  const dev = $("keys-device");
+  const names = [...new Set([...DEVICES.keyboards.map((d) => d.name), ...(k.device ? [k.device] : [])])];
+  dev.replaceChildren(el("option", { value: "", text: "Todos los teclados" }),
+    ...names.map((n) => el("option", { value: n, text: n + (DEVICES.keyboards.some((d) => d.name === n) ? "" : " (desconectado)"), selected: n === k.device })));
+  dev.value = k.device || "";
+  dev.disabled = $("keys-grab").disabled = !["global", "both"].includes(k.mode);
+  dev.onchange = (e) => { k.device = e.target.value || null; if (!k.device) k.grab = false; markDirty(); renderKeys(); };
+  $("keys-grab").checked = k.grab;
+  $("keys-grab").onchange = (e) => {
+    if (e.target.checked && !k.device) { e.target.checked = false; toast("Elige primero un teclado concreto (uno dedicado)", "bad"); return; }
+    k.grab = e.target.checked; markDirty();
+  };
+  const rows = Object.entries(k.bindings);
+  $("bindings").replaceChildren(...rows.map(([key, action]) => el("tr", {},
+    el("td", {}, el("kbd", { text: key })),
+    el("td", {}, actionSelect(action, (v) => { k.bindings[key] = v; markDirty(); renderPad(); })),
+    el("td", { class: "prio" },
+      el("button", { class: "small", title: "Probar", onclick: () => runAction(k.bindings[key], "prueba") }, "▶"), " ",
+      el("button", { class: "small", title: "Quitar", onclick: () => { delete k.bindings[key]; markDirty(); renderKeys(); renderPad(); } }, "✕")))));
+  if (!rows.length) $("bindings").append(el("tr", {}, el("td", { colspan: 3, class: "hint", text: "Sin teclas asignadas." })));
+}
+const CODE_TO_KEY = (code) => {
+  const pad = { NumpadAdd: "KPPLUS", NumpadSubtract: "KPMINUS", NumpadMultiply: "KPASTERISK", NumpadDivide: "KPSLASH",
+    NumpadDecimal: "KPDOT", NumpadEnter: "KPENTER", NumpadComma: "KPDOT", Space: "SPACE", Enter: "ENTER", Tab: "TAB",
+    Escape: "ESC", Backspace: "BACKSPACE", Insert: "INSERT", Delete: "DELETE", Home: "HOME", End: "END",
+    PageUp: "PAGEUP", PageDown: "PAGEDOWN", ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT",
+    Pause: "PAUSE", ScrollLock: "SCROLLLOCK", PrintScreen: "SYSRQ" };
+  if (pad[code]) return pad[code];
+  let m;
+  if ((m = code.match(/^Numpad(\d)$/))) return "KP" + m[1];
+  if ((m = code.match(/^F(\d+)$/))) return "F" + m[1];
+  if ((m = code.match(/^Key([A-Z])$/))) return m[1];
+  if ((m = code.match(/^Digit(\d)$/))) return m[1];
+  return null;
+};
+function startLearn() {
+  learning = { since: Date.now() / 1000 };
+  $("learn-msg").textContent = "Pulsa la tecla (en este navegador o en el teclado de los atajos globales)…";
+  setTimeout(() => { if (learning) { learning = null; $("learn-msg").textContent = ""; } }, 10000);
+}
+function learned(key) {
+  learning = null;
+  $("learn-msg").textContent = "";
+  if (!META.keys.includes(key)) { toast("Tecla no admitida: " + key, "bad"); return; }
+  if (!(key in cfg.keys.bindings)) cfg.keys.bindings[key] = "screenshot";
+  markDirty(); renderKeys(); renderPad();
+  toast(`Tecla ${key} añadida: elige su acción y guarda`);
+}
+document.addEventListener("keydown", (e) => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (["input", "select", "textarea"].includes(tag) || e.ctrlKey || e.altKey || e.metaKey) return;
+  const key = CODE_TO_KEY(e.code);
+  if (!key) return;
+  if (learning) { e.preventDefault(); learned(key); return; }
+  const mode = saved?.keys?.mode;
+  const globalOn = KEYB?.active;
+  if (mode === "focus" || (mode === "both" && !globalOn)) {
+    const action = saved.keys.bindings[key];
+    if (action) { e.preventDefault(); runAction(action, "tecla " + key + " (consola)"); }
+  }
+});
+$("btn-learn").onclick = startLearn;
+$("btn-keys-default").onclick = () => { cfg.keys.bindings = clone(META.defaults.keys.bindings); markDirty(); renderKeys(); renderPad(); };
+$("btn-shot").onclick = () => runAction("screenshot");
+$("btn-return").onclick = () => runAction("return");
+
+function renderAudio() {
+  const sel = $("mic-source");
+  const cur = sel.value || cfg?.audio?.mic_source || AUDIO?.mic || DEVICES.default_source || "";
+  sel.replaceChildren(...DEVICES.sources.map((x) => el("option", { value: x.name,
+    text: x.label + (x.name === DEVICES.default_source ? " (predeterminado)" : ""), selected: x.name === cur })));
+  sel.onchange = (e) => { cfg.audio.mic_source = e.target.value; markDirty(); };
+  const st = $("mic-status"), b = $("btn-mic");
+  if (!AUDIO) return;
+  if (!AUDIO.available) { st.innerHTML = ""; st.append(el("span", { class: "bad-text", text: "sin PulseAudio/PipeWire" })); b.disabled = true; return; }
+  b.disabled = false;
+  st.replaceChildren(el("span", { class: AUDIO.active ? "ok-text" : "", text: AUDIO.active ? "GestoCam Micro activo" : "micro virtual apagado" }));
+  b.textContent = AUDIO.active ? "Desactivar GestoCam Micro" : "Activar GestoCam Micro";
+  b.onclick = async () => {
+    try { AUDIO = await api("/api/mic", "POST", { active: !AUDIO.active, mic: sel.value || null });
+      toast(AUDIO.active ? "GestoCam Micro activo: elígelo como micrófono en la reunión" : "Micro virtual desactivado"); }
+    catch (e) { toast(e.message, "bad"); }
+    renderAudio();
+  };
+}
+function renderKeyStatus() {
+  const st = $("keys-status");
+  if (!KEYB) return;
+  const txt = KEYB.active ? "globales activos: " + KEYB.devices.join(", ") + (KEYB.grab ? " (exclusivo)" : "")
+    : KEYB.mode === "off" ? "desactivados" : KEYB.mode === "focus" ? "solo con la consola o la vista previa enfocadas" : "globales inactivos";
+  st.textContent = txt;
+  $("keys-banner").replaceChildren(...(KEYB.error ? [el("div", { class: "banner warn", text: KEYB.error })] : []));
+  if (learning && KEYB.last_key && KEYB.last_key[1] > learning.since) learned(KEYB.last_key[0]);
+}
+async function loadDevices() {
+  try { DEVICES = await api("/api/devices"); } catch (e) { /* sin dispositivos */ }
+  if (cfg) { renderKeys(); renderAudio(); }
 }
 
 /* ---------- acciones ---------- */
@@ -644,6 +899,8 @@ window.addEventListener("beforeunload", (e) => { if (JSON.stringify(cfg) !== JSO
   cfg = clone(saved);
   await pollStatus();
   renderForms();
+  loadDevices();
+  setInterval(loadDevices, 15000);
   setInterval(pollStatus, 400);
   setInterval(pollLogs, 800);
   pollLogs();

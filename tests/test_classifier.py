@@ -47,6 +47,7 @@ def test_fixture_robust_to_noise(path: Path) -> None:
                 for h in obs.hands
             ],
             obs.face,
+            expression=synthetic.noisy_expression(obs.expression, rng),
         )
         hits += classifier.classify(noisy).gesture == expected
     assert hits >= 45

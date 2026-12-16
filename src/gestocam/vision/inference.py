@@ -15,11 +15,12 @@ import mediapipe as mp
 
 from gestocam.config import PerformanceConfig, VisionConfig
 from gestocam.frame import Image
+from gestocam.vision.expression import ExpressionTracker
 from gestocam.vision.face import FaceTracker
 from gestocam.vision.hands import HandTracker
 from gestocam.vision.models import default_models_dir, model_path
 from gestocam.vision.segmentation import PersonSegmenter
-from gestocam.vision.types import Face, FloatArray, Hand, Observation
+from gestocam.vision.types import Expression, Face, FloatArray, Hand, Observation
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +78,13 @@ class AdaptiveResolution:
 
 
 class VisionInference:
-    def __init__(self, cfg: VisionConfig, perf: PerformanceConfig | None = None) -> None:
+    def __init__(
+        self,
+        cfg: VisionConfig,
+        perf: PerformanceConfig | None = None,
+        expressions: bool = False,
+    ) -> None:
+        """`expressions`: cargar también FaceLandmarker (solo si hay gestos de cara)."""
         models: Path = cfg.models_dir or default_models_dir()
         self._cfg = cfg
         self.hands = HandTracker(
@@ -89,6 +96,10 @@ class VisionInference:
         )
         self.face = FaceTracker(model_path("face_detector", models), cfg.min_face_detection)
         self.segmenter = PersonSegmenter(model_path("selfie_segmenter", models))
+        self.expressions: ExpressionTracker | None = None
+        if expressions:
+            self.expressions = ExpressionTracker(model_path("face_landmarker", models))
+        self._last_expression: Expression | None = None
         self.resolution = AdaptiveResolution(cfg.inference_height, perf or PerformanceConfig())
         self._count = 0
         self._last_ts = -1
@@ -124,11 +135,19 @@ class VisionInference:
         t2 = time.perf_counter()
         if self._count % self._cfg.face_every == 0:
             self._last_face = self.face.detect(mp_img, ts)
+            if self.expressions is not None:
+                self._last_expression = self.expressions.detect(mp_img, ts)
             timings["face"] = time.perf_counter() - t2
         self._count += 1
         timings["prep"] = t1 - t0
         timings["hands"] = t2 - t1
-        obs = Observation(aspect=w / h, hands=hands, face=self._last_face, t=t)
+        obs = Observation(
+            aspect=w / h,
+            hands=hands,
+            face=self._last_face,
+            t=t,
+            expression=self._last_expression,
+        )
         if want_mask:
             obs.person_mask = self.segment_last(timings)
         return obs
@@ -151,3 +170,5 @@ class VisionInference:
         self.hands.close()
         self.face.close()
         self.segmenter.close()
+        if self.expressions is not None:
+            self.expressions.close()

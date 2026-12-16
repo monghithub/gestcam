@@ -6,8 +6,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from gestocam.config import GestureName, GesturesConfig
-from gestocam.engine import GestureEngine
+from gestocam.config import AppConfig, GestureName, GesturesConfig
+from gestocam.engine import GestureEngine, watched_gestures
 from gestocam.vision.types import Hand, Observation
 
 from . import synthetic
@@ -25,6 +25,7 @@ def _jitter(obs: Observation, rng: np.random.Generator, sigma: float = 0.003) ->
         ],
         obs.face,
         t=obs.t,
+        expression=synthetic.noisy_expression(obs.expression, rng),
     )
 
 
@@ -37,6 +38,16 @@ def _jitter(obs: Observation, rng: np.random.Generator, sigma: float = 0.003) ->
         "thumbs_up",
         "heart_hands",
         "open_palm",
+        "ok_sign",
+        "index_touch",
+        "both_palms",
+        "horns",
+        "shaka",
+        "three_fingers",
+        "wink_left",
+        "wink_right",
+        "mouth_open",
+        "eyebrows_raised",
     ],
 )
 def test_held_gesture_fires_within_budget(scenario: str) -> None:
@@ -87,9 +98,17 @@ def _talking_pose(rng: np.random.Generator) -> HandPose:
     )
 
 
+def _default_watched() -> GesturesConfig:
+    """Los gestos que vigila la emisión con la configuración por defecto (los que tienen
+    efecto asignado). El puño y el índice arriba no vienen asignados: son posturas
+    habituales al hablar."""
+    cfg = AppConfig()
+    return cfg.gestures.model_copy(update={"enabled": sorted(watched_gestures(cfg))})
+
+
 def test_two_minutes_of_talking_at_most_one_false_positive() -> None:
     rng = np.random.default_rng(2024)
-    engine = GestureEngine(GesturesConfig())
+    engine = GestureEngine(_default_watched())
     events: list[GestureName] = []
     t = 0.0
     while t < 120.0:
@@ -97,8 +116,18 @@ def test_two_minutes_of_talking_at_most_one_false_positive() -> None:
         n_hands = int(rng.choice([0, 1, 1, 2]))
         poses = [_talking_pose(rng) for _ in range(n_hands)]
         hands = [make_hand(p) for p in poses]
-        base = Observation(synthetic.ASPECT, hands, synthetic.FACE)
-        for _ in range(int(rng.uniform(0.15, 1.5) * FPS)):
+        seconds = rng.uniform(0.15, 1.5)
+        # Cara al hablar: boca moviéndose, cejas expresivas y parpadeos (de los dos ojos, a
+        # veces algo asimétricos; un parpadeo dura menos de 0,3 s).
+        blink = 0.9 if seconds < 0.3 and rng.random() < 0.5 else rng.uniform(0.0, 0.3)
+        expr = synthetic.expression(
+            blink_left=float(np.clip(blink + rng.normal(0, 0.08), 0, 1)),
+            blink_right=float(np.clip(blink + rng.normal(0, 0.08), 0, 1)),
+            jaw_open=float(rng.uniform(0.0, 0.5)),
+            brow_up=float(rng.uniform(0.0, 0.5)),
+        )
+        base = Observation(synthetic.ASPECT, hands, synthetic.FACE, expression=expr)
+        for _ in range(int(seconds * FPS)):
             frame = _jitter(base, rng)
             frame.t = t
             _, ev = engine.update(frame)

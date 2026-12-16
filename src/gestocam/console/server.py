@@ -10,6 +10,7 @@ ajena no puede añadir sin una comprobación CORS previa que este servidor nunca
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -31,16 +32,23 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from gestocam.actions import KEY_CODES, SPECIAL, parse_action, validate_bindings, validate_sounds
+from gestocam.audio import mixer
+from gestocam.audio.player import SoundPlayer
+from gestocam.audio.sounds import SOUNDS
 from gestocam.config import (
     ALL_GESTURES,
     DEFAULT_CONFIG_PATH,
+    FACE_GESTURES,
     AppConfig,
     GestureThresholds,
     load_config,
 )
 from gestocam.effects import REGISTRY
 from gestocam.effects.manager import EffectManager
+from gestocam.keyboard import KeyListener, list_keyboards
 from gestocam.live_status import read_status
+from gestocam.screenshot import target_dir
 from gestocam.vision.models import MODELS, default_models_dir
 
 log = logging.getLogger(__name__)
@@ -57,6 +65,18 @@ GESTURE_INFO: dict[str, tuple[str, str]] = {
     "open_palm": ("Mano abierta", "Mano abierta y vertical, con la palma hacia la cámara."),
     "thumbs_up": ("Pulgar arriba", "Puño con el pulgar hacia arriba."),
     "heart_hands": ("Corazón con las manos", "Índices unidos arriba y pulgares abajo."),
+    "ok_sign": ("Signo OK", "Pulgar e índice formando un círculo, los otros tres estirados."),
+    "index_touch": ("Chocar los índices", "Las dos manos señalando, con las yemas juntas."),
+    "both_palms": ("Dos palmas abiertas", "Las dos manos abiertas y separadas, de frente."),
+    "horns": ("Cuernos", "Índice y meñique estirados, corazón y anular plegados."),
+    "shaka": ("Shaka", "Pulgar y meñique estirados, el resto plegados."),
+    "three_fingers": ("Tres dedos", "Índice, corazón y anular estirados; meñique plegado."),
+    "point_up": ("Índice arriba", "Solo el índice, apuntando hacia arriba (frecuente al hablar)."),
+    "fist": ("Puño", "Mano cerrada con el pulgar plegado (frecuente al hablar)."),
+    "wink_left": ("Guiño izquierdo", "Cierra tu ojo izquierdo con el derecho abierto."),
+    "wink_right": ("Guiño derecho", "Cierra tu ojo derecho con el izquierdo abierto."),
+    "mouth_open": ("Boca abierta", "Boca muy abierta, como diciendo «¡oh!»."),
+    "eyebrows_raised": ("Cejas arriba", "Levanta las cejas y mantenlas."),
 }
 
 
@@ -81,6 +101,12 @@ def validate_config(data: Any) -> AppConfig:
         if name not in REGISTRY:
             raise ValueError(f"Parámetros para un efecto desconocido: {name!r}")
         REGISTRY[name].Params.model_validate(params)
+    validate_bindings(cfg.keys.bindings)
+    validate_sounds(cfg.audio.effect_sounds)
+    if cfg.keys.grab and not cfg.keys.device:
+        raise ValueError(
+            "El uso exclusivo del teclado necesita elegir un teclado concreto (no «todos»)."
+        )
     return cfg
 
 
@@ -120,6 +146,7 @@ class RunOptions(BaseModel):
         a.append("--overlay" if self.overlay else "--no-overlay")
         a.append("--stats" if self.stats else "--no-stats")
         a.append("--vision" if self.vision else "--no-vision")
+        a.append("--control-stdin")
         if self.dry_run:
             a.append("--dry-run")
         if self.capture_bg:
@@ -206,7 +233,7 @@ class Runner:
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if mode == "run" else subprocess.DEVNULL,
             text=True,
             bufsize=1,
             env=env,
@@ -241,6 +268,17 @@ class Runner:
         proc.kill()
         proc.wait()
         return True
+
+    def send(self, action: str) -> None:
+        """Envía una acción a la emisión en marcha (una línea por su entrada estándar)."""
+        proc = self.proc
+        if not self.running or self.mode != "run" or proc is None or proc.stdin is None:
+            raise RuntimeError("La emisión no está en marcha.")
+        try:
+            proc.stdin.write(action + "\n")
+            proc.stdin.flush()
+        except (BrokenPipeError, OSError) as exc:
+            raise RuntimeError("La emisión no acepta órdenes ahora mismo.") from exc
 
     def capture_now(self) -> None:
         """Durante la emisión, pide capturar el fondo (lo mismo que la tecla 'b')."""
@@ -284,16 +322,25 @@ def system_checks(cfg_path: Path) -> dict[str, Any]:
         "saved_plate_exists": cfg.background.saved_plate.expanduser().exists(),
         "background_mode": cfg.background.mode,
         "display": bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
+        "screenshots_dir": str(target_dir(cfg.screenshots)),
     }
 
 
 def meta() -> dict[str, Any]:
     return {
         "gestures": [
-            {"name": g, "label": GESTURE_INFO[g][0], "how": GESTURE_INFO[g][1]}
+            {
+                "name": g,
+                "label": GESTURE_INFO[g][0],
+                "how": GESTURE_INFO[g][1],
+                "face": g in FACE_GESTURES,
+            }
             for g in ALL_GESTURES
         ],
         "effects": [effect_info(n) for n in REGISTRY],
+        "sounds": [{"name": n, "label": label} for n, (label, _) in SOUNDS.items()],
+        "special_actions": [{"name": n, "label": label} for n, (_, label) in SPECIAL.items()],
+        "keys": list(KEY_CODES),
         "defaults": AppConfig().model_dump(mode="json"),
         "schema": AppConfig.model_json_schema(),
         "thresholds": GestureThresholds.model_json_schema(),
@@ -301,13 +348,145 @@ def meta() -> dict[str, Any]:
 
 
 class ConsoleApp:
+    """Lo que gestiona la consola además de la emisión: acciones, sonidos, atajos globales
+    y el micro virtual."""
+
     def __init__(self, config_path: Path, runner: Runner) -> None:
         self.config_path = config_path
         self.runner = runner
+        self.cfg = self._load()
+        self.player = SoundPlayer(self.cfg.audio)
+        self.keys: KeyListener | None = None
+        self.key_error: str | None = None
+        self.recent: deque[dict[str, Any]] = deque(maxlen=20)
+        self._lock = threading.Lock()
+        self._audio_cache: tuple[float, dict[str, Any]] | None = None
+
+    def _load(self) -> AppConfig:
+        try:
+            return load_config(self.config_path if self.config_path.exists() else None)
+        except (ValueError, ValidationError):
+            return AppConfig()
 
     def config(self) -> dict[str, Any]:
         cfg = load_config(self.config_path if self.config_path.exists() else None)
         return cfg.model_dump(mode="json")
+
+    # --- configuración en caliente ---------------------------------------------------------
+    def apply(self, cfg: AppConfig) -> None:
+        """Aplica lo que la consola gestiona por sí misma (sonidos y atajos)."""
+        with self._lock:
+            self.cfg = cfg
+            self.player.cfg = cfg.audio
+            self._restart_keys()
+
+    def _restart_keys(self) -> None:
+        if self.keys is not None:
+            self.keys.stop()
+            self.keys = None
+        self.key_error = None
+        kc = self.cfg.keys
+        if kc.mode not in ("global", "both"):
+            return
+        devices = list_keyboards()
+        if kc.device:
+            devices = [d for d in devices if d.name == kc.device]
+            if not devices:
+                self.key_error = f"No está conectado el teclado «{kc.device}»."
+                return
+        try:
+            listener = KeyListener(devices, self.on_key, grab=kc.grab)
+            listener.start()
+        except (PermissionError, ValueError) as exc:
+            self.key_error = (
+                f"{exc}. Para los atajos globales, ejecuta una vez "
+                "«sudo scripts/setup_keyboard_access.sh» y vuelve a iniciar sesión."
+            )
+            return
+        self.keys = listener
+        if listener.errors:
+            self.key_error = "; ".join(listener.errors)
+
+    # --- acciones --------------------------------------------------------------------------
+    def on_key(self, key: str) -> None:
+        action = self.cfg.keys.bindings.get(key)
+        if action is None:
+            return
+        try:
+            self.do_action(action, f"tecla {key}")
+        except (ValueError, RuntimeError) as exc:
+            log.info("Atajo %s (%s): %s", key, action, exc)
+
+    def do_action(self, text: str, source: str = "consola") -> str:
+        """Lanza una acción. Los sonidos los reproduce la consola (funcionan sin emisión);
+        el resto se envía a la emisión en marcha."""
+        action = parse_action(text)
+        result = "hecho"
+        try:
+            if action.kind == "sound":
+                if not self.player.play(action.arg):
+                    result = "sonido desactivado o sin salida de audio"
+            else:
+                self.runner.send(action.text)
+                result = "enviado a la emisión"
+        except RuntimeError as exc:
+            result = str(exc)
+            raise
+        finally:
+            self.recent.appendleft(
+                {"time": time.time(), "action": action.text, "source": source, "result": result}
+            )
+        return result
+
+    # --- audio -----------------------------------------------------------------------------
+    def audio_status(self, max_age: float = 2.0) -> dict[str, Any]:
+        now = time.monotonic()
+        if self._audio_cache is None or now - self._audio_cache[0] > max_age:
+            self._audio_cache = (now, mixer.status())
+        return self._audio_cache[1]
+
+    def set_mic(self, active: bool, mic: str | None) -> dict[str, Any]:
+        self._audio_cache = None
+        if active:
+            used = mixer.start(mic or self.cfg.audio.mic_source)
+            log.info("GestoCam Micro activo con %s", used)
+        else:
+            mixer.stop()
+        return self.audio_status(0)
+
+    def keyboard_status(self) -> dict[str, Any]:
+        k = self.keys
+        return {
+            "mode": self.cfg.keys.mode,
+            "active": bool(k and k.active),
+            "devices": [d.name for d in k.devices] if k else [],
+            "grab": bool(k and k.grab),
+            "error": self.key_error,
+            "last_key": k.last_key if k else None,
+        }
+
+    def devices(self) -> dict[str, Any]:
+        try:
+            sources = [{"name": x.name, "label": x.description} for x in mixer.list_sources()]
+            default = mixer.default_source()
+            audio_error = None
+        except mixer.AudioError as exc:
+            sources, default, audio_error = [], None, str(exc)
+        return {
+            "keyboards": [
+                {"name": d.name, "path": d.path, "readable": d.readable, "keypad": d.keypad}
+                for d in list_keyboards()
+            ],
+            "sources": sources,
+            "default_source": default,
+            "audio_error": audio_error,
+        }
+
+    def close(self) -> None:
+        if self.keys is not None:
+            self.keys.stop()
+        with contextlib.suppress(mixer.AudioError):
+            mixer.stop()
 
 
 def _page() -> bytes:
@@ -370,8 +549,16 @@ def make_handler(app: ConsoleApp, port: int) -> type[BaseHTTPRequestHandler]:
                     self._error(HTTPStatus.UNPROCESSABLE_ENTITY, f"Configuración inválida: {exc}")
             elif url.path == "/api/status":
                 self._json(
-                    {"process": app.runner.snapshot(), "checks": system_checks(app.config_path)}
+                    {
+                        "process": app.runner.snapshot(),
+                        "checks": system_checks(app.config_path),
+                        "audio": app.audio_status(),
+                        "keyboard": app.keyboard_status(),
+                        "recent": list(app.recent),
+                    }
                 )
+            elif url.path == "/api/devices":
+                self._json(app.devices())
             elif url.path == "/api/logs":
                 after = int(parse_qs(url.query).get("after", ["0"])[0] or 0)
                 self._json(app.runner.logs(after))
@@ -398,6 +585,7 @@ def make_handler(app: ConsoleApp, port: int) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/config" and self.command == "PUT":
                     cfg = validate_config(body)
                     save_config(cfg, app.config_path)
+                    app.apply(cfg)
                     self._json(
                         {"saved": str(app.config_path), "config": cfg.model_dump(mode="json")}
                     )
@@ -407,6 +595,12 @@ def make_handler(app: ConsoleApp, port: int) -> type[BaseHTTPRequestHandler]:
                 elif path == "/api/run":
                     app.runner.start_run(RunOptions.model_validate(body))
                     self._json(app.runner.snapshot())
+                elif path == "/api/action":
+                    text = str(body.get("action", ""))
+                    self._json({"result": app.do_action(text, str(body.get("source", "consola")))})
+                elif path == "/api/mic":
+                    mic = body.get("mic") or None
+                    self._json(app.set_mic(bool(body.get("active")), mic))
                 elif path == "/api/stop":
                     self._json({"stopped": app.runner.stop()})
                 elif path == "/api/restart":
@@ -425,7 +619,7 @@ def make_handler(app: ConsoleApp, port: int) -> type[BaseHTTPRequestHandler]:
             except ValidationError as exc:
                 errors = [f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
                 self._json({"error": "Datos no válidos", "details": errors}, 422)
-            except (ValueError, RuntimeError, OSError) as exc:
+            except (ValueError, RuntimeError, OSError, mixer.AudioError) as exc:
                 self._error(HTTPStatus.CONFLICT, str(exc))
 
     return Handler
@@ -446,11 +640,18 @@ def serve(
 
     signal.signal(signal.SIGINT, _shutdown)
     signal.signal(signal.SIGTERM, _shutdown)
+    app.apply(app.cfg)  # atajos globales según la configuración guardada
+    if app.cfg.audio.virtual_mic:
+        try:
+            app.set_mic(True, None)
+        except mixer.AudioError as exc:
+            log.warning("No se pudo crear GestoCam Micro: %s", exc)
     log.info("Consola de GestoCam en http://127.0.0.1:%d", port)
     try:
         server.serve_forever(poll_interval=0.25)
     finally:
         runner.stop()
+        app.close()
         server.server_close()
         shutil.rmtree(status_dir, ignore_errors=True)
         log.info("Consola cerrada")

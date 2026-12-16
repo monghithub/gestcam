@@ -16,6 +16,7 @@ from gestocam.config import GestureName, GesturesConfig, GestureThresholds
 from gestocam.gestures.geometry import (
     INDEX,
     MIDDLE,
+    PINKY,
     THUMB,
     TIPS,
     WRIST,
@@ -30,7 +31,7 @@ from gestocam.gestures.geometry import (
     tilt_from_vertical,
     to_metric,
 )
-from gestocam.vision.types import Face, Observation
+from gestocam.vision.types import Expression, Face, Observation
 
 EXT, FOLD = FingerState.EXTENDED, FingerState.FOLDED
 FOUR = ("index", "middle", "ring", "pinky")
@@ -61,6 +62,8 @@ class FaceFeatures:
 class Scene:
     hands: list[HandFeatures]
     face: FaceFeatures | None
+    expression: Expression | None = None
+    aspect: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +96,7 @@ def build_scene(obs: Observation, th: GestureThresholds) -> Scene:
         )
         hands.append(HandFeatures(pts, hand_size(pts), states))
     face = None if obs.face is None else face_features(obs.face, obs.aspect, th.forehead_offset)
-    return Scene(hands, face)
+    return Scene(hands, face, obs.expression, obs.aspect)
 
 
 def _single(h: HandFeatures) -> Match:
@@ -229,6 +232,153 @@ def open_palm(scene: Scene, th: GestureThresholds) -> Match | None:
     return None
 
 
+def _is_open_palm(h: HandFeatures, th: GestureThresholds) -> bool:
+    return (
+        h.all(EXT, *FOUR)
+        and h.states["thumb"] is not FOLD
+        and palm_width(h.pts) >= th.open_palm_width_min
+        and tilt_from_vertical(h.pts[WRIST], h.pts[MIDDLE[0]]) <= th.open_palm_max_tilt
+    )
+
+
+def ok_sign(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Pulgar e índice formando un círculo (yemas juntas) y los otros tres dedos estirados."""
+    for h in scene.hands:
+        if h.states["index"] is EXT or not h.all(EXT, "middle", "ring", "pinky"):
+            continue
+        if dist(h.pts[THUMB[3]], h.pts[INDEX[3]]) / h.size <= th.ok_touch_max:
+            return _single(h)
+    return None
+
+
+def _pointing(h: HandFeatures) -> bool:
+    return h.states["index"] is EXT and h.all(FOLD, "middle", "ring", "pinky")
+
+
+def index_touch(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Las dos manos señalando, con las yemas de los índices juntas («chocar los índices»)."""
+    pair = _two_hands(scene)
+    if pair is None:
+        return None
+    a, b, size = pair
+    if not (_pointing(a) and _pointing(b)):
+        return None
+    if dist(a.pts[INDEX[3]], b.pts[INDEX[3]]) / size > th.index_touch_max:
+        return None
+    mid = (a.pts[INDEX[3], :2] + b.pts[INDEX[3], :2]) / 2
+    return Match(np.asarray(mid, dtype=np.float32), size)
+
+
+def both_palms(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Las dos manos abiertas, separadas y de frente («manos arriba»)."""
+    pair = _two_hands(scene)
+    if pair is None:
+        return None
+    a, b, size = pair
+    if not (_is_open_palm(a, th) and _is_open_palm(b, th)):
+        return None
+    if dist(a.pts[WRIST], b.pts[WRIST]) / size < th.both_palms_wrist_min:
+        return None
+    return _pair_match(a, b, size)
+
+
+def horns(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Cuernos: índice y meñique estirados, corazón y anular plegados."""
+    for h in scene.hands:
+        if h.all(EXT, "index", "pinky") and h.all(FOLD, "middle", "ring"):
+            return _single(h)
+    return None
+
+
+def shaka(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Shaka («hang loose»): pulgar y meñique estirados, el resto plegados."""
+    for h in scene.hands:
+        # el meñique debe apartarse del pulgar (si no, se confunde con un puño)
+        if (
+            h.states["thumb"] is EXT
+            and h.states["pinky"] is EXT
+            and h.all(FOLD, *FOUR[:3])
+            and dist(h.pts[PINKY[3]], h.pts[THUMB[3]]) / h.size > 0.9
+        ):
+            return _single(h)
+    return None
+
+
+def three_fingers(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Índice, corazón y anular estirados; meñique plegado."""
+    for h in scene.hands:
+        if h.all(EXT, "index", "middle", "ring") and h.states["pinky"] is FOLD:
+            return _single(h)
+    return None
+
+
+def point_up(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Solo el índice estirado y apuntando hacia arriba."""
+    for h in scene.hands:
+        if not _pointing(h) or h.states["thumb"] is EXT:
+            continue
+        if tilt_from_vertical(h.pts[INDEX[0]], h.pts[INDEX[3]]) <= th.point_up_max_tilt:
+            return _single(h)
+    return None
+
+
+def fist(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Puño cerrado: los cuatro dedos y el pulgar plegados."""
+    for h in scene.hands:
+        if h.all(FOLD, *FOUR) and h.states["thumb"] is FOLD:
+            return _single(h)
+    return None
+
+
+# --- Gestos de cara -----------------------------------------------------------------------
+
+
+def _face_match(scene: Scene, point: tuple[float, float]) -> Match:
+    e = scene.expression
+    assert e is not None
+    anchor = np.array([point[0] * scene.aspect, point[1]], dtype=np.float32)
+    return Match(anchor, max(e.width * scene.aspect, 1e-3))
+
+
+def _wink(scene: Scene, th: GestureThresholds, left: bool) -> Match | None:
+    e = scene.expression
+    if e is None:
+        return None
+    closed, other = (e.blink_left, e.blink_right) if left else (e.blink_right, e.blink_left)
+    if closed >= th.wink_closed_min and other <= th.wink_open_max:
+        return _face_match(scene, e.eye_left if left else e.eye_right)
+    return None
+
+
+def wink_left(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Guiño con el ojo izquierdo (el tuyo), con el derecho abierto."""
+    return _wink(scene, th, left=True)
+
+
+def wink_right(scene: Scene, th: GestureThresholds) -> Match | None:
+    return _wink(scene, th, left=False)
+
+
+def _eyes_mid(e: Expression) -> tuple[float, float]:
+    return ((e.eye_left[0] + e.eye_right[0]) / 2, (e.eye_left[1] + e.eye_right[1]) / 2)
+
+
+def mouth_open(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Boca muy abierta («¡oh!»), mantenida."""
+    e = scene.expression
+    if e is None or e.jaw_open < th.mouth_open_min:
+        return None
+    return _face_match(scene, _eyes_mid(e))
+
+
+def eyebrows_raised(scene: Scene, th: GestureThresholds) -> Match | None:
+    """Cejas levantadas, mantenidas."""
+    e = scene.expression
+    if e is None or e.brow_up < th.eyebrows_raised_min:
+        return None
+    return _face_match(scene, _eyes_mid(e))
+
+
 GESTURES: dict[GestureName, Callable[[Scene, GestureThresholds], Match | None]] = {
     "two_fingers_forehead": two_fingers_forehead,
     "palms_together": palms_together,
@@ -236,6 +386,18 @@ GESTURES: dict[GestureName, Callable[[Scene, GestureThresholds], Match | None]] 
     "open_palm": open_palm,
     "thumbs_up": thumbs_up,
     "heart_hands": heart_hands,
+    "ok_sign": ok_sign,
+    "index_touch": index_touch,
+    "both_palms": both_palms,
+    "horns": horns,
+    "shaka": shaka,
+    "three_fingers": three_fingers,
+    "point_up": point_up,
+    "fist": fist,
+    "wink_left": wink_left,
+    "wink_right": wink_right,
+    "mouth_open": mouth_open,
+    "eyebrows_raised": eyebrows_raised,
 }
 
 
@@ -248,7 +410,7 @@ class GestureClassifier:
         self.order: list[GestureName] = [*order, *(g for g in cfg.enabled if g not in order)]
 
     def classify(self, obs: Observation) -> Classification:
-        if not obs.hands:
+        if not obs.hands and obs.expression is None:
             return Classification(None)
         scene = build_scene(obs, self._th)
         found = [(g, m) for g in self.order if (m := GESTURES[g](scene, self._th)) is not None]

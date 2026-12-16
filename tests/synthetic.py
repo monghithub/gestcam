@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gestocam.vision.types import Face, Hand, Observation
+from gestocam.vision.types import Expression, Face, Hand, Observation
 
 ASPECT = 16 / 9
 DATA_DIR = Path(__file__).parent / "data" / "gestures"
@@ -161,12 +161,83 @@ def heart_pair() -> list[Hand]:
     ]
 
 
+def ok_hand(wrist: tuple[float, float]) -> Hand:
+    """Signo OK: índice curvado con la yema tocando la del pulgar; el resto estirados."""
+    pose = HandPose(
+        fingers=_fingers(index=(30.0, 60.0, 40.0), middle=EXTENDED, ring=EXTENDED, pinky=EXTENDED),
+        thumb=(-50.0, -20.0, 10.0),
+        wrist=wrist,
+    )
+    pts = hand_points(pose)
+    tip = pts[8]
+    # pulgar: lleva IP y yema hasta la yema del índice (cerrando el círculo)
+    pts[3] = (pts[2] + tip) / 2 + np.array([-0.01, 0.0, 0.0])
+    pts[4] = tip + np.array([-0.012, 0.004, 0.0])
+    norm = pts.copy()
+    norm[:, 0] /= ASPECT
+    norm[:, 2] = (pts[:, 2] - pts[0, 2]) / ASPECT
+    return Hand(norm.astype(np.float32), "Right")
+
+
+def index_touch_pair(gap: float = 0.0) -> list[Hand]:
+    """Dos manos señalando la una a la otra, con las yemas de los índices juntas."""
+    point = _fingers(index=EXTENDED)
+    a = HandPose(fingers=point, thumb=THUMB_FOLDED, roll=80, wrist=(0.0, 0.0))
+    b = HandPose(fingers=point, thumb=THUMB_FOLDED, roll=-80, mirror=True, wrist=(0.0, 0.0))
+    target = np.array([0.9, 0.75])
+    ta, tb = hand_points(a)[8, :2], hand_points(b)[8, :2]
+    a.wrist = tuple(target - ta - np.array([gap / 2, 0]))  # type: ignore[assignment]
+    b.wrist = tuple(target - tb + np.array([gap / 2, 0]))  # type: ignore[assignment]
+    return [make_hand(a), make_hand(b)]
+
+
+def expression(
+    blink_left: float = 0.05,
+    blink_right: float = 0.05,
+    jaw_open: float = 0.05,
+    brow_up: float = 0.1,
+    face: Face = FACE,
+) -> Expression:
+    kps = face.keypoints
+    # en la imagen sin espejo, el ojo izquierdo de la persona queda a la derecha
+    return Expression(
+        blink_left,
+        blink_right,
+        jaw_open,
+        brow_up,
+        (float(kps[1][0]), float(kps[1][1])),
+        (float(kps[0][0]), float(kps[0][1])),
+        float(face.bbox[2]),
+    )
+
+
+def noisy_expression(e: Expression | None, rng: np.random.Generator) -> Expression | None:
+    """Temblor de los blendshapes (±0,04) para las pruebas de robustez."""
+    if e is None:
+        return None
+
+    def j(v: float) -> float:
+        return float(np.clip(v + rng.normal(0, 0.04), 0, 1))
+
+    return Expression(
+        j(e.blink_left),
+        j(e.blink_right),
+        j(e.jaw_open),
+        j(e.brow_up),
+        e.eye_left,
+        e.eye_right,
+        e.width,
+    )
+
+
 def scenarios() -> dict[str, tuple[str | None, Observation]]:
     """nombre -> (gesto esperado, observación)."""
     chest = (1.25, 0.85)
 
-    def obs(hands: list[Hand], face: Face | None = FACE) -> Observation:
-        return Observation(aspect=ASPECT, hands=hands, face=face)
+    def obs(
+        hands: list[Hand], face: Face | None = FACE, expr: Expression | None = None
+    ) -> Observation:
+        return Observation(aspect=ASPECT, hands=hands, face=face, expression=expr)
 
     h = make_hand
     return {
@@ -207,11 +278,77 @@ def scenarios() -> dict[str, tuple[str | None, Observation]]:
             None,
             obs([h(HandPose(thumb=THUMB_EXTENDED, roll=80, wrist=chest))]),
         ),
-        "fist": (None, obs([h(HandPose(fingers=_fingers(), thumb=THUMB_FOLDED, wrist=chest))])),
+        "fist": ("fist", obs([h(HandPose(fingers=_fingers(), thumb=THUMB_FOLDED, wrist=chest))])),
         "pointing": (
-            None,
+            "point_up",
             obs([h(HandPose(fingers=_fingers(index=EXTENDED), thumb=THUMB_FOLDED, wrist=chest))]),
         ),
+        "pointing_sideways": (
+            None,
+            obs(
+                [
+                    h(
+                        HandPose(
+                            fingers=_fingers(index=EXTENDED),
+                            thumb=THUMB_FOLDED,
+                            roll=70,
+                            wrist=chest,
+                        )
+                    )
+                ]
+            ),
+        ),
+        "ok_sign": ("ok_sign", obs([ok_hand(chest)])),
+        "index_touch": ("index_touch", obs(index_touch_pair())),
+        "index_apart": (None, obs(index_touch_pair(gap=0.25))),
+        "both_palms": (
+            "both_palms",
+            obs(
+                [
+                    h(HandPose(thumb=THUMB_EXTENDED, wrist=(0.5, 0.8))),
+                    h(HandPose(thumb=THUMB_EXTENDED, mirror=True, wrist=(1.3, 0.8))),
+                ]
+            ),
+        ),
+        "horns": (
+            "horns",
+            obs(
+                [
+                    h(
+                        HandPose(
+                            fingers=_fingers(index=EXTENDED, pinky=EXTENDED),
+                            thumb=THUMB_FOLDED,
+                            wrist=chest,
+                        )
+                    )
+                ]
+            ),
+        ),
+        "shaka": (
+            "shaka",
+            obs([h(HandPose(fingers=_fingers(pinky=EXTENDED), thumb=THUMB_EXTENDED, wrist=chest))]),
+        ),
+        "three_fingers": (
+            "three_fingers",
+            obs(
+                [
+                    h(
+                        HandPose(
+                            fingers=_fingers(index=EXTENDED, middle=EXTENDED, ring=EXTENDED),
+                            thumb=THUMB_FOLDED,
+                            wrist=chest,
+                        )
+                    )
+                ]
+            ),
+        ),
+        "wink_left": ("wink_left", obs([], expr=expression(blink_left=0.8))),
+        "wink_right": ("wink_right", obs([], expr=expression(blink_right=0.75))),
+        "blink_both": (None, obs([], expr=expression(blink_left=0.9, blink_right=0.85))),
+        "squint": (None, obs([], expr=expression(blink_left=0.55, blink_right=0.4))),
+        "mouth_open": ("mouth_open", obs([], expr=expression(jaw_open=0.7))),
+        "eyebrows_raised": ("eyebrows_raised", obs([], expr=expression(brow_up=0.8))),
+        "neutral_face": (None, obs([], expr=expression())),
         "relaxed_half_curl": (
             None,
             obs([h(HandPose(fingers=dict.fromkeys(_FINGER_GEOM, HALF), wrist=chest))]),

@@ -31,6 +31,11 @@ MODELS: dict[str, ModelSpec] = {
         f"{_BASE}/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
         "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f",
     ),
+    "face_landmarker": ModelSpec(  # solo para los gestos de cara (guiño, boca, cejas)
+        "face_landmarker.task",
+        f"{_BASE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+        "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+    ),
     "selfie_segmenter": ModelSpec(
         "selfie_segmenter.tflite",
         f"{_BASE}/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite",
