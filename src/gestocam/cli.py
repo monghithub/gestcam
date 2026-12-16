@@ -112,6 +112,8 @@ def run(
         def on_key(key: int) -> None:
             if key == ord("b"):
                 vision_proc.request_background_capture()
+            elif key == ord("f"):
+                vision_proc.toggle_background_view()
 
         processor = vision_proc
     else:

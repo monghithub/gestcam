@@ -195,24 +195,31 @@ class BackgroundModel:
         self._cfg = cfg
         self.size = size
         self._plate: Image | None = None
+        self.source = "desenfocado (sin fondo capturado)"
         self._gain = np.ones(3, dtype=np.float32)
         self._bias = np.zeros(3, dtype=np.float32)
         self.capture: PlateCapture | None = None
         if cfg.mode == "image":
             if cfg.image is None:
                 raise ValueError("background.mode es 'image' pero falta background.image")
-            self.set_plate(load_image(cfg.image))
+            self.set_plate(load_image(cfg.image), f"imagen {cfg.image}")
         elif cfg.mode == "plate" and cfg.saved_plate.expanduser().exists():
-            self.set_plate(load_image(cfg.saved_plate))
+            self.set_plate(load_image(cfg.saved_plate), f"guardado en {cfg.saved_plate}")
             log.info("Fondo cargado de %s", cfg.saved_plate)
 
     @property
     def has_plate(self) -> bool:
         return self._plate is not None
 
-    def set_plate(self, plate: Image) -> None:
+    @property
+    def plate(self) -> Image | None:
+        """Fondo actual tal cual (sin ajuste de exposición), o None si no hay."""
+        return self._plate
+
+    def set_plate(self, plate: Image, source: str = "capturado (solo en memoria)") -> None:
         w, h = self.size
         self._plate = fit_cover(plate, w, h)
+        self.source = source
         self._gain = np.ones(3, dtype=np.float32)
         self._bias = np.zeros(3, dtype=np.float32)
 

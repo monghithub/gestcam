@@ -134,3 +134,38 @@ def test_background_capture_request(tmp_path) -> None:  # type: ignore[no-untype
         if proc.background.capture is not None:
             proc.background.capture.wait(5)
     assert proc.background.has_plate
+
+
+def test_background_view_only_in_preview() -> None:
+    cfg = _cfg()
+    proc = VisionProcessor(cfg, FakeInference(Observation(1.0)))
+    plate = np.full((180, 320, 3), 200, np.uint8)
+    proc.background.set_plate(plate)
+    img = np.zeros((360, 640, 3), dtype=np.uint8)
+
+    def step(i: int) -> Frame:
+        frame = Frame(img, i, i / 30)
+        out = proc.process(frame)
+        assert not out.any()  # la cámara virtual no cambia
+        return frame
+
+    assert step(0).preview is None
+    proc.toggle_background_view(seconds=1.0)
+    shown = step(1)
+    assert shown.preview is not None and (shown.preview == 200).mean() > 0.9
+    assert step(20).preview is not None
+    assert step(40).preview is None  # se cierra sola al pasar el tiempo
+    proc.toggle_background_view(seconds=1.0)
+    assert step(41).preview is not None
+    proc.toggle_background_view(seconds=1.0)  # la misma tecla la cierra
+    assert step(42).preview is None
+    assert "memoria" in proc.background.source
+
+
+def test_background_view_without_plate_uses_blur() -> None:
+    proc = VisionProcessor(_cfg(), FakeInference(Observation(1.0)))
+    assert not proc.background.has_plate and "desenfocado" in proc.background.source
+    proc.toggle_background_view()
+    frame = Frame(np.full((360, 640, 3), 90, np.uint8), 0, 0.0)
+    proc.process(frame)
+    assert frame.preview is not None and frame.preview.shape == (180, 320, 3)

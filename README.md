@@ -62,7 +62,8 @@ uv run gestocam run --capture-bg    # o capturarlo al arrancar, solo en memoria
 uv run gestocam run --background foto.jpg   # o usar una imagen propia
 ```
 
-En la vista previa, la tecla `b` repite la captura. Sin fondo capturado, la persona se
+En la vista previa, la tecla `b` repite la captura y la `f` muestra durante 4 s el fondo que se
+usará al desaparecer (solo en la vista previa, nunca en la cámara virtual). Sin fondo capturado, la persona se
 sustituye por un fondo reconstruido y desenfocado. La iluminación del fondo se ajusta sola
 a la luz actual (ganancia y desplazamiento por canal).
 

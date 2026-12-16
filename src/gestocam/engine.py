@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 import cv2
+import numpy as np
 
 from gestocam.background import BackgroundModel, MaskBuilder, Masks, mask_bbox
 from gestocam.config import AppConfig, GesturesConfig
@@ -85,9 +86,16 @@ class VisionProcessor:
         self.events: list[GestureEvent] = []
         self._last_t: float | None = None
         self._capture_requested = False
+        self._bg_view_request: float | None = None
+        self._bg_view_until = -1.0
 
     def request_background_capture(self) -> None:
         self._capture_requested = True
+
+    def toggle_background_view(self, seconds: float = 4.0) -> None:
+        """Muestra (o deja de mostrar) en la vista previa el fondo que se usaría al
+        desaparecer. Nunca se publica en la cámara virtual."""
+        self._bg_view_request = seconds
 
     def process(self, frame: Frame) -> Image:
         t_start = time.perf_counter()
@@ -98,8 +106,22 @@ class VisionProcessor:
             self.background.start_capture(t)
             self._capture_requested = False
         capturing = self.background.capture is not None
+        if self._bg_view_request is not None:
+            showing = t < self._bg_view_until
+            self._bg_view_until = -1.0 if showing else t + self._bg_view_request
+            self._bg_view_request = None
+            if not showing:
+                log.info("Fondo de desaparición: %s", self.background.source)
+        bg_view = t < self._bg_view_until
+        # Sin fondo guardado, el desenfocado se calcula a partir de la máscara de persona.
+        bg_needs_mask = bg_view and not self.background.has_plate
 
-        want_mask = self.effects.needs_mask or self.engine.state.current is not None or capturing
+        want_mask = (
+            self.effects.needs_mask
+            or self.engine.state.current is not None
+            or capturing
+            or bg_needs_mask
+        )
         obs = self._inference.run(frame.image, t, frame.timings, want_mask=want_mask)
         t0 = time.perf_counter()
         cls, event = self.engine.update(obs)
@@ -118,7 +140,7 @@ class VisionProcessor:
         t1 = time.perf_counter()
         masks: Masks | None = None
         person = None
-        if self.effects.needs_mask or capturing:
+        if self.effects.needs_mask or capturing or bg_needs_mask:
             conf = obs.person_mask
             if conf is None:
                 conf = self._inference.segment_last(frame.timings)
@@ -172,8 +194,29 @@ class VisionProcessor:
                     2,
                     cv2.LINE_AA,
                 )
+        if bg_view:
+            frame.preview = self._background_view(img, person)
         self._inference.report(time.perf_counter() - t_start, dt)
         return out
+
+    def _background_view(self, img: Image, person: np.ndarray | None) -> Image:
+        plate = self.background.plate
+        if plate is not None:
+            view = plate.copy()
+        else:  # fondo desenfocado: se reconstruye ocultando a la persona
+            empty = np.zeros(img.shape[:2], np.float32)
+            view = self.background.plate_for(img, person if person is not None else empty)
+        if self._cfg.output.mirror:
+            view = cv2.flip(view, 1)
+        for i, text in enumerate(
+            (f"Fondo: {self.background.source}", "Solo en la vista previa ('f' para cerrar)")
+        ):
+            org = (16, 36 + 30 * i)
+            cv2.putText(view, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
+            cv2.putText(
+                view, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA
+            )
+        return view
 
     def close(self) -> None:
         self._inference.close()

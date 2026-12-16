@@ -48,3 +48,11 @@ def fake_source() -> FakeSource:
 @pytest.fixture
 def list_sink() -> ListSink:
     return ListSink()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_home(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Las pruebas no leen ni escriben la configuración real del usuario (~/.config)."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
