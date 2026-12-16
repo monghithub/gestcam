@@ -10,6 +10,7 @@ import fcntl
 import logging
 import os
 import struct
+from pathlib import Path
 from typing import Literal, Protocol
 
 import cv2
@@ -25,6 +26,7 @@ PixelFormat = Literal["yu12", "yuyv"]
 V4L2_BUF_TYPE_VIDEO_OUTPUT = 2
 V4L2_FIELD_NONE = 1
 V4L2_COLORSPACE_SRGB = 8
+V4L2_CAP_VIDEO_CAPTURE = 0x00000001
 V4L2_CAP_VIDEO_OUTPUT = 0x00000002
 V4L2_CAP_DEVICE_CAPS = 0x80000000
 _FOURCC = {"yu12": b"YU12", "yuyv": b"YUYV"}
@@ -41,6 +43,59 @@ _FMT_SIZE = 208
 _CAP_SIZE = 104
 VIDIOC_QUERYCAP = _ioc(_IOC_READ, 0, _CAP_SIZE)
 VIDIOC_S_FMT = _ioc(_IOC_READ | _IOC_WRITE, 5, _FMT_SIZE)
+VIDIOC_STREAMON = _ioc(_IOC_WRITE, 18, 4)
+_OUTPUT_TYPE = struct.pack("<i", V4L2_BUF_TYPE_VIDEO_OUTPUT)
+
+
+def _query_caps(fd: int) -> tuple[str, int]:
+    """(driver, capacidades efectivas del dispositivo)."""
+    buf = bytearray(_CAP_SIZE)
+    fcntl.ioctl(fd, VIDIOC_QUERYCAP, buf)
+    driver = bytes(buf[:16]).split(b"\0")[0].decode(errors="replace")
+    caps, device_caps = struct.unpack_from("<II", buf, 84)
+    return driver, device_caps if caps & V4L2_CAP_DEVICE_CAPS else caps
+
+
+def _streamon(fd: int) -> bool:
+    """VIDIOC_STREAMON de salida. En v4l2loopback 0.12 es lo que registra a quien abre como
+    emisor; sin ello, al cerrar tras escribir con write() el dispositivo queda sin anunciar
+    salida ni captura hasta recargar el módulo."""
+    try:
+        fcntl.ioctl(fd, VIDIOC_STREAMON, _OUTPUT_TYPE)
+    except OSError:
+        return False
+    return True
+
+
+def other_users(device: str) -> list[int]:
+    """PID de otros procesos (visibles para este usuario) que tienen abierto el dispositivo."""
+    target = os.path.realpath(device)
+    pids = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) == os.getpid():
+            continue
+        try:
+            if any(os.readlink(fd) == target for fd in (proc / "fd").iterdir()):
+                pids.append(int(proc.name))
+        except OSError:
+            continue
+    return pids
+
+
+def unblock_loopback(device: str) -> bool:
+    """Recupera un v4l2loopback 0.12 bloqueado (sin salida ni captura). Abrir y pedir
+    STREAMON registra un emisor aunque la llamada falle, y al cerrar el driver vuelve a
+    anunciar la salida. Devuelve True si el dispositivo ofrece salida al terminar."""
+    fd = os.open(device, os.O_RDWR)
+    try:
+        _streamon(fd)
+    finally:
+        os.close(fd)
+    fd = os.open(device, os.O_RDWR)
+    try:
+        return bool(_query_caps(fd)[1] & V4L2_CAP_VIDEO_OUTPUT)
+    finally:
+        os.close(fd)
 
 
 def fourcc_code(fmt: PixelFormat) -> int:
@@ -145,28 +200,33 @@ class V4L2LoopbackSink:
             self._check_output(device)
             fcntl.ioctl(self._fd, VIDIOC_S_FMT, bytearray(pack_format(width, height, fmt)))
             self._expected = frame_size(width, height, fmt)[1]
-            # Publicar ya un fotograma: v4l2loopback 0.12 se queda bloqueado si un emisor
-            # fija el formato y se cierra sin haber escrito nada.
-            os.write(self._fd, bytes(self._blank()))
+            if not _streamon(self._fd):
+                log.debug("STREAMON no disponible; se publica solo con write()")
+            os.write(self._fd, bytes(self._blank()))  # imagen negra hasta el primer fotograma
         except Exception:
             os.close(self._fd)
             raise
         log.info("Cámara virtual %s lista: %dx%d %s", device, width, height, fmt.upper())
 
     def _check_output(self, device: str) -> None:
-        buf = bytearray(_CAP_SIZE)
-        fcntl.ioctl(self._fd, VIDIOC_QUERYCAP, buf)
-        driver = bytes(buf[:16]).split(b"\0")[0].decode(errors="replace")
-        caps, device_caps = struct.unpack_from("<II", buf, 84)
-        effective = device_caps if caps & V4L2_CAP_DEVICE_CAPS else caps
-        if effective & V4L2_CAP_VIDEO_OUTPUT:
+        driver, caps = _query_caps(self._fd)
+        if caps & V4L2_CAP_VIDEO_OUTPUT:
             return
         if driver != "v4l2 loopback":
             raise RuntimeError(f"{device} ({driver}) no es un dispositivo de salida v4l2loopback")
+        if caps & V4L2_CAP_VIDEO_CAPTURE:
+            raise DeviceBusyError(
+                f"{device} ya tiene otro emisor (¿otro gestocam abierto?). Ciérralo y reintenta."
+            )
+        others = other_users(device)
+        if not others and unblock_loopback(device):
+            log.warning("%s estaba bloqueado (fallo de v4l2loopback 0.12); recuperado", device)
+            return
         raise DeviceBusyError(
-            f"{device} no acepta emisores ahora mismo: otra aplicación ya publica en él o el "
-            "módulo se ha quedado bloqueado. Cierra lo que lo use y, si sigue igual, recarga "
-            "el módulo: sudo modprobe -r v4l2loopback && sudo modprobe v4l2loopback "
+            f"{device} no acepta emisores"
+            + (f" y lo usan los procesos {others}" if others else "")
+            + ". Cierra lo que lo use y, si sigue igual, recarga el módulo: "
+            "sudo modprobe -r v4l2loopback && sudo modprobe v4l2loopback "
             "(ver docs/solucion-problemas.md)"
         )
 

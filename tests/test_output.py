@@ -88,42 +88,117 @@ def test_v4l2_sink_rejects_odd_size() -> None:
         V4L2LoopbackSink("/dev/null", 641, 480, "yu12")
 
 
-def test_v4l2_sink_reports_blocked_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
-    import struct
+class FakeLoopback:
+    """Imita el estado de v4l2loopback 0.12 (capacidades anunciadas y STREAMON)."""
 
-    from gestocam import output
+    def __init__(self, caps: int, streamon_fixes: bool = True) -> None:
+        self.caps, self.streamon_fixes, self.streamons = caps, streamon_fixes, 0
 
-    def fake_ioctl(fd: int, req: int, buf: bytearray) -> int:
-        buf[:13] = b"v4l2 loopback"
-        struct.pack_into("<II", buf, 84, 0x85200000, 0x05200000)  # sin CAPTURE ni OUTPUT
-        return 0
+    def ioctl(self, fd: int, req: int, buf: object) -> int:
+        from gestocam import output
 
-    monkeypatch.setattr(output.fcntl, "ioctl", fake_ioctl)
-    with pytest.raises(output.DeviceBusyError, match="modprobe"):
-        V4L2LoopbackSink("/dev/null", 640, 480, "yu12")
-
-
-def test_v4l2_sink_writes_blank_frame_on_open(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    import struct
-
-    from gestocam import output
-
-    def fake_ioctl(fd: int, req: int, buf: bytearray) -> int:
         if req == output.VIDIOC_QUERYCAP:
+            assert isinstance(buf, bytearray)
             buf[:13] = b"v4l2 loopback"
-            struct.pack_into("<II", buf, 84, 0x85200002, 0x05200002)
+            struct.pack_into("<II", buf, 84, 0x85200000 | self.caps, 0x05200000 | self.caps)
+        elif req == output.VIDIOC_STREAMON:
+            self.streamons += 1
+            if self.caps == 0:  # bloqueado: STREAMON falla, pero al cerrar se recupera
+                if self.streamon_fixes:
+                    self.caps = output.V4L2_CAP_VIDEO_OUTPUT
+                raise OSError(22, "Invalid argument")
         return 0
 
-    monkeypatch.setattr(output.fcntl, "ioctl", fake_ioctl)
+
+def _device(tmp_path: Path) -> str:
     dev = tmp_path / "video10"
     dev.write_bytes(b"")
-    sink = V4L2LoopbackSink(str(dev), 64, 48, "yu12")
-    assert dev.stat().st_size == 64 * 48 * 3 // 2  # un fotograma negro nada más abrir
+    return str(dev)
+
+
+def test_v4l2_sink_writes_blank_frame_and_streamon(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from gestocam import output
+
+    fake = FakeLoopback(output.V4L2_CAP_VIDEO_OUTPUT)
+    monkeypatch.setattr(output.fcntl, "ioctl", fake.ioctl)
+    dev = _device(tmp_path)
+    sink = V4L2LoopbackSink(dev, 64, 48, "yu12")
+    assert fake.streamons == 1  # registra el emisor para que el cierre libere el dispositivo
+    assert Path(dev).stat().st_size == 64 * 48 * 3 // 2  # un fotograma negro nada más abrir
     sink.send(np.zeros((48, 64, 3), np.uint8))
     sink.close()
-    assert dev.stat().st_size == 2 * 64 * 48 * 3 // 2
+    assert Path(dev).stat().st_size == 2 * 64 * 48 * 3 // 2
+
+
+def test_v4l2_sink_recovers_blocked_loopback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from gestocam import output
+
+    fake = FakeLoopback(0)
+    monkeypatch.setattr(output.fcntl, "ioctl", fake.ioctl)
+    monkeypatch.setattr(output, "other_users", lambda device: [])
+    V4L2LoopbackSink(_device(tmp_path), 64, 48, "yu12").close()
+    assert "recuperado" in caplog.text
+
+
+def test_v4l2_sink_blocked_and_in_use(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from gestocam import output
+
+    fake = FakeLoopback(0)
+    monkeypatch.setattr(output.fcntl, "ioctl", fake.ioctl)
+    monkeypatch.setattr(output, "other_users", lambda device: [4242])
+    with pytest.raises(output.DeviceBusyError, match=r"4242.*modprobe"):
+        V4L2LoopbackSink(_device(tmp_path), 64, 48, "yu12")
+    assert fake.streamons == 0  # no toca un dispositivo que usa otro proceso
+
+
+def test_v4l2_sink_unrecoverable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from gestocam import output
+
+    fake = FakeLoopback(0, streamon_fixes=False)
+    monkeypatch.setattr(output.fcntl, "ioctl", fake.ioctl)
+    monkeypatch.setattr(output, "other_users", lambda device: [])
+    with pytest.raises(output.DeviceBusyError, match="modprobe"):
+        V4L2LoopbackSink(_device(tmp_path), 64, 48, "yu12")
+
+
+def test_v4l2_sink_other_writer_active(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from gestocam import output
+
+    fake = FakeLoopback(output.V4L2_CAP_VIDEO_CAPTURE)
+    monkeypatch.setattr(output.fcntl, "ioctl", fake.ioctl)
+    with pytest.raises(output.DeviceBusyError, match="otro emisor"):
+        V4L2LoopbackSink(_device(tmp_path), 64, 48, "yu12")
+
+
+def test_other_users_finds_open_file(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    from gestocam.output import other_users
+
+    dev = Path(_device(tmp_path))
+    assert other_users(str(dev)) == []
+    with open(dev) as fh:
+        assert other_users(str(dev)) == []  # el propio proceso no cuenta
+        child = subprocess.Popen(
+            [sys.executable, "-c", f"f = open({str(dev)!r}); import time; time.sleep(5)"]
+        )
+        try:
+            for _ in range(50):
+                if other_users(str(dev)):
+                    break
+                import time
+
+                time.sleep(0.05)
+            assert other_users(str(dev)) == [child.pid]
+        finally:
+            child.kill()
+            child.wait()
+        assert fh
 
 
 def test_v4l2_sink_rejects_non_v4l2_device(tmp_path: Path) -> None:

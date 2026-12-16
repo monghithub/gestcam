@@ -11,19 +11,21 @@
 4. Si otra aplicación tiene abierto el dispositivo, `modprobe -r v4l2loopback` fallará;
    ciérrala primero.
 
-## «/dev/video10 no acepta emisores ahora mismo»
+## «/dev/video10 no acepta emisores» o «ya tiene otro emisor»
 
-Otra aplicación ya publica en la cámara virtual (¿otro `gestocam run` abierto?), o el módulo
-v4l2loopback se ha quedado bloqueado. La versión 0.12 de Ubuntu se bloquea si un emisor se
-cierra de forma abrupta sin haber publicado nada; `v4l2-ctl -d /dev/video10 --all` lo
-delata porque no muestra ni `Video Capture` ni `Video Output`. Se arregla recargando el
-módulo, con las aplicaciones de videollamada cerradas:
+- **Otro emisor**: ya hay otro programa publicando en la cámara virtual (¿otro
+  `gestocam run` abierto?). Ciérralo.
+- **Bloqueado**: v4l2loopback 0.12 (el de Ubuntu) tiene un fallo: si un emisor publica con
+  `write()` sin haber hecho `VIDIOC_STREAMON`, al cerrarse el dispositivo deja de anunciar
+  salida y captura (`v4l2-ctl -d /dev/video10 --all` no muestra `Video Output`). GestoCam
+  hace `STREAMON` para no provocarlo y, si encuentra el dispositivo así y ningún otro
+  proceso lo tiene abierto, lo recupera solo (lo indica en el registro). Si otro programa lo
+  tiene abierto, ciérralo; como último recurso, recarga el módulo con las videollamadas
+  cerradas:
 
 ```bash
 sudo modprobe -r v4l2loopback && sudo modprobe v4l2loopback
 ```
-
-GestoCam publica un fotograma negro nada más abrir el dispositivo para no provocarlo.
 
 ## `/dev/video10 no existe`
 
