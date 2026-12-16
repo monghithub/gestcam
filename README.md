@@ -107,6 +107,10 @@ echo stardust | uv run gestocam run --control-stdin        # acciones por la ent
 | `both_palms`, `shaka`, `three_fingers`, `mouth_open`, `eyebrows_raised` | Dos palmas abiertas, «hang loose», tres dedos, boca muy abierta, cejas arriba | 0,7-0,8 s | Sin asignar: elige efecto en la consola |
 | `point_up`, `fist` | Índice arriba, puño | 1,2 s | Sin asignar: son posturas frecuentes al hablar |
 
+La traslación instantánea tiene una segunda versión, **con parpadeo**
+(`instant_transmission_flicker`): antes de irte apareces y desapareces a saltos durante medio
+segundo, con ecos azulados, como en el anime; se elige en la consola para cualquier gesto.
+
 Hay además un efecto de desaparición **Glitch** (la señal se corta a bloques) sin gesto
 asignado, y todos los efectos se pueden lanzar con una tecla o desde la consola. Los gestos de
 cara usan el modelo FaceLandmarker, que solo se carga si alguno tiene efecto asignado (cuesta

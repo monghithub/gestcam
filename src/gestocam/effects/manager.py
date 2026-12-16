@@ -61,6 +61,7 @@ class EffectManager:
         self.reactions: list[Effect] = []
         self.exit_gesture: GestureName | None = None
         self.absent_for = 0.0
+        self._still: Image | None = None  # imagen congelada mientras se está ausente
 
     # --- gestos que interesan --------------------------------------------------------------
     @property
@@ -131,7 +132,11 @@ class EffectManager:
         self.state = Presence.DESAPARECIENDO
         log.info("Desapareciendo con %s", effect)
 
+    def _absent_view(self) -> str:
+        return getattr(self.effect.params, "absent_view", "live") if self.effect else "live"
+
     def reappear(self, anchor: tuple[float, float] | None = None) -> None:
+        self._still = None
         name = self._cfg.return_effect or (self.effect.name if self.effect else "fade")
         self.effect = self._start(name, Direction.IN, anchor)
         self.state = Presence.APARECIENDO
@@ -151,13 +156,20 @@ class EffectManager:
             if self.effect.is_finished():
                 if self.state is Presence.DESAPARECIENDO:
                     self.state, self.absent_for = Presence.AUSENTE, 0.0
+                    self._still = out.copy() if self._absent_view() == "freeze" else None
                     log.info("Ausente")
                 else:
                     self.state, self.effect, self.exit_gesture = Presence.PRESENTE, None, None
                     log.info("Presente")
         elif self.state is Presence.AUSENTE:
             assert self.effect is not None
-            out = self.effect.render_absent(frame, masks, obs)
+            view = self._absent_view()
+            if view == "freeze" and self._still is not None:
+                out = self._still
+            elif view == "plate" and masks is not None:
+                out = masks.plate
+            else:
+                out = self.effect.render_absent(frame, masks, obs)
             self.absent_for += dt
             if self._cfg.auto_return_s is not None and self.absent_for >= self._cfg.auto_return_s:
                 self.reappear()

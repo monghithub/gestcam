@@ -115,9 +115,9 @@ def fit_exposure(
         x, y = p[:, c], f[:, c]
         var = float(x.var())
         g = float(((x - x.mean()) * (y - y.mean())).mean() / var) if var > 1.0 else 1.0
-        g = float(np.clip(g, 0.6, 1.6))
+        g = float(np.clip(g, 0.25, 3.0))
         gain[c] = g
-        bias[c] = float(np.clip(y.mean() - g * x.mean(), -60, 60))
+        bias[c] = float(np.clip(y.mean() - g * x.mean(), -120, 120))
     return gain, bias
 
 
@@ -128,6 +128,55 @@ def apply_exposure(
     lut = lut.astype(np.uint8).T  # (3, 256)
     channels = [cv2.LUT(plate[:, :, c], lut[c]) for c in range(3)]
     return cv2.merge(channels)
+
+
+LOCAL_WIDTH = 64  # resolución de trabajo del mapa de luz local
+
+
+def local_gain(plate: Image, frame: Image, person: Mask) -> npt.NDArray[np.float32]:
+    """Mapa de ganancia por canal, suave y a baja resolución (alto, ancho, 3), tal que
+    frame ≈ plate · ganancia alrededor de la persona. Se mide en las zonas sin persona y se
+    extiende hacia dentro de la silueta por convolución normalizada, así que la luz del hueco
+    que deja la persona continúa la de su entorno en lugar de quedar como un recorte."""
+    h, w = frame.shape[:2]
+    sw, sh = LOCAL_WIDTH, max(2, round(LOCAL_WIDTH * h / w))
+    area = cv2.INTER_AREA
+    p = cv2.resize(plate, (sw, sh), interpolation=area).astype(np.float32) + 4.0
+    f = cv2.resize(frame, (sw, sh), interpolation=area).astype(np.float32) + 4.0
+    occ = cv2.resize(person, (sw, sh), interpolation=area)
+    keep = (1.0 - np.clip(occ * 3.0, 0.0, 1.0)).astype(np.float32)
+    ratio = np.clip(f / p, 0.1, 10.0)
+    log_r = np.log(ratio) * keep[:, :, None]
+    gain = np.ones((sh, sw, 3), np.float32)
+    weight = np.zeros((sh, sw), np.float32)
+    # dos escalas: detalle cerca de la silueta y relleno amplio para el interior
+    for sigma in (sw / 24, sw / 6):
+        num = cv2.GaussianBlur(log_r, (0, 0), sigma)
+        den = cv2.GaussianBlur(keep, (0, 0), sigma)
+        est = np.exp(num / np.maximum(den, 1e-4)[:, :, None])
+        take = (weight < 0.05) & (den > 1e-3)
+        gain[take] = est[take]
+        weight = np.maximum(weight, np.where(take, den, 0.0)).astype(np.float32)
+    return gain
+
+
+def apply_gain(plate: Image, gain: npt.NDArray[np.float32], person: Mask | None = None) -> Image:
+    """plate · ganancia (interpolada a tamaño completo). Solo se calcula en el recuadro de la
+    persona, que es lo único que se ve del fondo; con enteros de 8 bits (ganancia en 1/64)."""
+    h, w = plate.shape[:2]
+    y0, y1, x0, x1 = 0, h, 0, w
+    if person is not None:
+        on = person[::8, ::8] > 0.002
+        rows, cols = np.flatnonzero(on.any(axis=1)), np.flatnonzero(on.any(axis=0))
+        if not len(rows):
+            return plate
+        y0, y1 = max(0, int(rows[0]) * 8 - 8), min(h, int(rows[-1]) * 8 + 16)
+        x0, x1 = max(0, int(cols[0]) * 8 - 8), min(w, int(cols[-1]) * 8 + 16)
+    g8 = np.clip(gain * 64.0, 0, 255).astype(np.uint8)
+    g8 = cv2.resize(g8, (w, h), interpolation=cv2.INTER_LINEAR)[y0:y1, x0:x1]
+    out = plate.copy()
+    out[y0:y1, x0:x1] = cv2.multiply(plate[y0:y1, x0:x1], g8, scale=1 / 64)
+    return out
 
 
 def blur_fill(frame: Image, person: Mask) -> Image:
@@ -198,6 +247,7 @@ class BackgroundModel:
         self.source = "desenfocado (sin fondo capturado)"
         self._gain = np.ones(3, dtype=np.float32)
         self._bias = np.zeros(3, dtype=np.float32)
+        self._local: npt.NDArray[np.float32] | None = None
         self.capture: PlateCapture | None = None
         if cfg.mode == "image":
             if cfg.image is None:
@@ -222,6 +272,7 @@ class BackgroundModel:
         self.source = source
         self._gain = np.ones(3, dtype=np.float32)
         self._bias = np.zeros(3, dtype=np.float32)
+        self._local = None
 
     def start_capture(self, t: float, countdown_s: float | None = None) -> PlateCapture:
         cd = self._cfg.capture_countdown_s if countdown_s is None else countdown_s
@@ -248,10 +299,18 @@ class BackgroundModel:
         if self._plate is None:
             return blur_fill(frame, person)
         if self._cfg.exposure_compensation and self._cfg.mode == "plate":
+            # 1) ajuste global (ganancia y desplazamiento por canal); 2) corrección local
+            # suave que iguala la luz en el contorno de la silueta.
             gain, bias = fit_exposure(self._plate, frame, person)
             self._gain = 0.8 * self._gain + 0.2 * gain  # suavizado temporal
             self._bias = 0.8 * self._bias + 0.2 * bias
-            return apply_exposure(self._plate, self._gain, self._bias)
+            plate = apply_exposure(self._plate, self._gain, self._bias)
+            local = local_gain(plate, frame, person)
+            if self._local is None or self._local.shape != local.shape:
+                self._local = local
+            else:
+                self._local = 0.7 * self._local + 0.3 * local
+            return apply_gain(plate, self._local, person)
         return self._plate
 
 

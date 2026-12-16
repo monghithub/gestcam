@@ -303,7 +303,7 @@ class Runner:
 
 def system_checks(cfg_path: Path) -> dict[str, Any]:
     try:
-        cfg = load_config(cfg_path if cfg_path.exists() else None)
+        cfg = load_config(cfg_path) if cfg_path.exists() else AppConfig()
         cfg_error = None
     except (ValueError, ValidationError) as exc:
         cfg, cfg_error = AppConfig(), str(exc)
@@ -364,12 +364,12 @@ class ConsoleApp:
 
     def _load(self) -> AppConfig:
         try:
-            return load_config(self.config_path if self.config_path.exists() else None)
+            return load_config(self.config_path) if self.config_path.exists() else AppConfig()
         except (ValueError, ValidationError):
             return AppConfig()
 
     def config(self) -> dict[str, Any]:
-        cfg = load_config(self.config_path if self.config_path.exists() else None)
+        cfg = load_config(self.config_path) if self.config_path.exists() else AppConfig()
         return cfg.model_dump(mode="json")
 
     # --- configuración en caliente ---------------------------------------------------------

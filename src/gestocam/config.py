@@ -336,6 +336,7 @@ class ScreenshotConfig(_Strict):
 DEFAULT_EFFECT_SOUNDS: dict[str, str | None] = {
     "fade": "whoosh",
     "instant_transmission": "teleport",
+    "instant_transmission_flicker": "teleport",
     "kawarimi": "poof",
     "stardust": "sparkle",
     "cloak": "shimmer",

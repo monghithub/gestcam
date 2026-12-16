@@ -11,6 +11,7 @@ from gestocam.effects.fade import Fade
 from gestocam.effects.fireworks import Fireworks
 from gestocam.effects.glitch import Glitch
 from gestocam.effects.instant_transmission import InstantTransmission
+from gestocam.effects.instant_transmission_flicker import InstantTransmissionFlicker
 from gestocam.effects.kawarimi import Kawarimi
 from gestocam.effects.lightning import Lightning
 from gestocam.effects.reactions import Confetti, Hearts
@@ -32,6 +33,7 @@ _EFFECTS: tuple[type[Effect], ...] = (
     Lightning,
     Fireworks,
     Twinkle,
+    InstantTransmissionFlicker,
 )
 # fmt: on
 

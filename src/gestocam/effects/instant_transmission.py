@@ -4,6 +4,8 @@ la silueta (el mismo recorrido al revés)."""
 
 from __future__ import annotations
 
+from typing import Literal
+
 import cv2
 import numpy as np
 
@@ -25,6 +27,7 @@ ENERGY = np.array([255, 235, 170], np.float32)  # BGR: blanco azulado
 class InstantTransmissionParams(EffectParams):
     duration_s: float = 0.6
     speed_lines: int = 48
+    absent_view: Literal["live", "freeze", "plate"] = "freeze"  # moverte sin que se note
 
 
 class InstantTransmission(Effect):

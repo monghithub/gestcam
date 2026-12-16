@@ -257,3 +257,37 @@ def test_save_screenshot(tmp_path: Path) -> None:
     saver = ScreenshotSaver(cfg)
     saver(out, cam)
     _wait(lambda: len(saver.last) == 2)
+
+
+@pytest.mark.parametrize("view", ["freeze", "plate", "live"])
+def test_absent_view(view: str) -> None:
+    """Ausente: con freeze no se ve nada de lo que pase delante; con plate, el fondo."""
+    from gestocam.background import Masks
+
+    cfg = AppConfig().effects
+    cfg.params = {"instant_transmission": {"absent_view": view}}
+    m = EffectManager(cfg, (160, 90))
+    person = np.zeros((90, 160), np.float32)
+    person[20:80, 60:100] = 1
+    plate = np.full((90, 160, 3), 50, np.uint8)
+    masks = Masks(person, person, plate, (60, 20, 100, 80))
+    m.trigger("instant_transmission")
+    frame = np.full((90, 160, 3), 200, np.uint8)
+    while m.state is not Presence.AUSENTE:
+        m.render(0.1, frame, masks, None)
+    moved = np.full((90, 160, 3), 120, np.uint8)  # la persona se mueve: todo cambia
+    out = m.render(0.1, moved, masks, None)
+    if view == "freeze":
+        assert int(out[5, 5, 0]) == 200 and int(out[50, 80, 0]) == 50
+    elif view == "plate":
+        assert (out == 50).all()
+    else:
+        assert int(out[5, 5, 0]) == 120 and int(out[50, 80, 0]) == 50
+    m.request_return()
+    assert m._still is None
+
+
+def test_instant_transmission_freezes_by_default() -> None:
+    assert REGISTRY["instant_transmission"].Params().absent_view == "freeze"
+    assert REGISTRY["instant_transmission_flicker"].Params().absent_view == "freeze"
+    assert REGISTRY["stardust"].Params().absent_view == "live"

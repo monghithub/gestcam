@@ -34,6 +34,13 @@ class EffectParams(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     duration_s: float = Field(0.6, gt=0)
+    absent_view: Literal["live", "freeze", "plate"] = Field(
+        "live",
+        description="Solo efectos de desaparición. Qué se emite mientras estás ausente: "
+        "live = la imagen en vivo con tu silueta tapada por el fondo; freeze = la imagen "
+        "congelada al terminar de desaparecer (no se ve nada de lo que hagas); plate = el "
+        "fondo capturado tal cual.",
+    )
 
 
 @dataclass(slots=True)

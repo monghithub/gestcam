@@ -115,3 +115,12 @@ que accede a la red.
   `wink_closed_min` (0,5) y el otro quedarse por debajo de `wink_open_max` (0,25). Con gafas
   o poca luz puede hacer falta bajar `wink_closed_min` en «Umbrales de los gestos».
 - Falta el modelo: `uv run scripts/fetch_models.py` descarga `face_landmarker.task`.
+
+## Al desaparecer se te sigue viendo como un fantasma
+
+Casi siempre es el fondo guardado: si lo capturaste con otra luz (de día y ahora es de noche),
+con la cámara en otra posición o con objetos movidos, el hueco que dejas no encaja con lo que
+lo rodea y se ve tu silueta. El fondo se ajusta solo a la luz actual (globalmente y, cerca de
+tu silueta, localmente), pero lo que mejor funciona es **volver a capturarlo** con la luz y el
+encuadre de ahora («Capturar fondo ahora» en la consola, o la tecla `b`). La tecla `f` de la
+vista previa muestra el fondo que se usará.

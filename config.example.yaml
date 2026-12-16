@@ -186,6 +186,7 @@ audio:
   effect_sounds:
     fade: whoosh
     instant_transmission: teleport
+    instant_transmission_flicker: teleport
     kawarimi: poof
     stardust: sparkle
     cloak: shimmer

@@ -1,5 +1,6 @@
-"""Escáner: tu imagen se congela y una línea de luz la recorre de arriba abajo, línea a
-línea; por donde pasa, desapareces. Al volver, la línea sube desde abajo y te reconstruye."""
+"""Escáner: tu imagen se congela y una línea de luz la recorre de arriba abajo; por donde
+pasa te deshaces en recuadritos que se apagan uno a uno. Al volver, la línea sube desde
+abajo y los recuadritos te reconstruyen."""
 
 from __future__ import annotations
 
@@ -22,11 +23,12 @@ from gestocam.vision.types import Observation
 
 
 class ScannerParams(EffectParams):
-    duration_s: float = 1.6
+    duration_s: float = 3.0
     color: tuple[int, int, int] = (255, 225, 80)  # BGR cian
     line_px: int = 3
     tint: float = 0.3  # tinte del color del escáner sobre la imagen congelada
-    band_px: int = 26  # franja que se deshace justo por encima de la línea
+    band_px: int = 110  # franja de recuadritos por encima de la línea
+    block_px: int = 12  # lado de cada recuadrito
 
 
 class Scanner(Effect):
@@ -37,6 +39,7 @@ class Scanner(Effect):
     def on_start(self) -> None:
         self._frozen: tuple[Image, np.ndarray, ROI] | None = None
         self._tint_cache: Image | None = None
+        self._rand: np.ndarray | None = None  # umbral aleatorio fijo por recuadrito
 
     def _snapshot(self, frame: Image, masks: Masks) -> tuple[Image, np.ndarray, ROI] | None:
         """Al desaparecer, la persona se congela en la primera imagen; al volver se usa la
@@ -49,6 +52,11 @@ class Scanner(Effect):
             self._frozen = (frame.copy(), masks.tight.copy(), masks.bbox)
             self._tint_cache = None
         return self._frozen
+
+    def _block_rand(self, gh: int, gw: int) -> np.ndarray:
+        if self._rand is None or self._rand.shape[0] < gh or self._rand.shape[1] < gw:
+            self._rand = self.ctx.rng.random((gh, gw)).astype(np.float32)
+        return self._rand
 
     def _tinted(self, img: Image, roi: ROI, u: float) -> Image:
         """Recorte de la persona con el tinte del escáner y líneas de barrido. Al
@@ -83,26 +91,61 @@ class Scanner(Effect):
         img, tight, box = snap
         h, w = frame.shape[:2]
         x0, y0, x1, y1 = expand_roi(box, 6, (w, h))
-        line_y = y0 + u * (y1 - y0)  # u = 0: línea arriba, todo visible; u = 1: abajo
+        # franja de recuadritos proporcional a la persona; la línea baja hasta y1 + franja
+        # para que al final (u = 1) se haya apagado el último recuadrito
+        band = max(4, min(self.params.band_px, round(0.3 * (y1 - y0))))
+        line_y = y0 + u * (y1 - y0 + band)  # u = 0: línea arriba, todo visible
         out = hide_person(frame, masks)  # la persona en vivo nunca se ve durante el escaneo
 
-        # Persona (congelada) solo por debajo de la línea, con la franja superior deshecha
-        # en líneas sueltas, como si se borrara renglón a renglón. Solo se compone desde la
-        # franja hacia abajo: lo de arriba ya es fondo.
-        band = self.params.band_px
+        # Persona (congelada) entera por debajo de la línea; por encima, una franja de
+        # recuadritos que se van apagando al azar (antes cuanto más lejos de la línea).
+        # Arriba de la franja ya solo queda el fondo.
+        cell = max(2, self.params.block_px)
         sy0 = max(y0, int(line_y) - band)
+        sy0 = y0 + ((sy0 - y0) // cell) * cell  # franja alineada con la rejilla
         if sy0 < y1:
-            rows = np.arange(sy0, y1, dtype=np.float32)
-            keep = np.clip((rows - line_y) / 2.0 + 1.0, 0, 1)
-            in_band = rows < line_y
-            flicker = (self.ctx.rng.random(int(in_band.sum())) < 0.5).astype(np.float32)
-            keep[in_band] = flicker * np.clip(1 - (line_y - rows[in_band]) / band, 0, 1)
-            a = np.ascontiguousarray(tight[sy0:y1, x0:x1] * keep[:, None], dtype=np.float32)
             person = self._tinted(img, (x0, y0, x1, y1), u)[sy0 - y0 :]
+            ph, pw = person.shape[:2]
+            a = np.ascontiguousarray(tight[sy0:y1, x0:x1], dtype=np.float32)
+            nb = int(np.clip(round(line_y) - sy0, 0, ph))  # filas de la franja
+            if nb > 0:
+                gh, gw = -(-nb // cell), -(-pw // cell)
+                bh, bw = gh * cell, gw * cell
+                rand = self._block_rand(h // cell + 2, w // cell + 2)
+                r = rand[(sy0 // cell) : (sy0 // cell) + gh, (x0 // cell) : (x0 // cell) + gw]
+                # distancia (0 en la línea, 1 en lo alto de la franja) de cada fila de bloques
+                centers = sy0 + (np.arange(gh, dtype=np.float32) + 0.5) * cell
+                dist = np.clip((line_y - centers) / band, 0.0, 1.0)[:, None]
+                vis = (r > dist).astype(np.float32)
+                # recuadritos: color medio del bloque, con borde oscuro y brillo al apagarse
+                tile = np.zeros((bh, bw, 3), np.uint8)
+                tile[:nb, :pw] = person[:nb]
+                blocks = cv2.resize(tile, (gw, gh), interpolation=cv2.INTER_AREA)
+                apad = np.zeros((bh, bw), np.float32)
+                apad[:nb, :pw] = a[:nb]
+                ablk = cv2.resize(apad, (gw, gh), interpolation=cv2.INTER_AREA)
+                ablk = np.where(ablk > 0.35, 1.0, 0.0).astype(np.float32) * vis
+                glow = np.clip(1.0 - (r - dist) * 4.0, 0.0, 1.0) * vis  # a punto de apagarse
+                color = np.asarray(self.params.color, np.float32)
+                lit = blocks.astype(np.float32) + glow[:, :, None] * color * 0.6
+                big = cv2.resize(
+                    np.clip(lit, 0, 255).astype(np.uint8),
+                    (bw, bh),
+                    interpolation=cv2.INTER_NEAREST,
+                )[:nb, :pw]
+                abig = cv2.resize(ablk, (bw, bh), interpolation=cv2.INTER_NEAREST)[:nb, :pw]
+                grid = np.ones((cell,), np.float32)
+                grid[-1] = 0.35  # separación entre recuadritos
+                gy = np.tile(grid, gh)[:nb, None]
+                gx = np.tile(grid, gw)[None, :pw]
+                person = person.copy()
+                person[:nb] = big
+                a = a.copy()
+                a[:nb] = abig * np.minimum(gy, gx)
             out[sy0:y1, x0:x1] = cv2.blendLinear(
                 np.ascontiguousarray(person),
                 np.ascontiguousarray(out[sy0:y1, x0:x1]),
-                a,
+                np.ascontiguousarray(a),
                 np.float32(1.0) - a,
             )
 
@@ -113,6 +156,8 @@ class Scanner(Effect):
             ly = round(line_y)
             pad = 24
             ly0, ly1 = max(0, ly - pad), min(h, ly + pad + 1)
+            if ly1 <= ly0 or lx1 <= lx0:
+                return out
             light = np.zeros((ly1 - ly0, lx1 - lx0, 3), np.float32)
             core = max(1, self.params.line_px)
             yy = np.arange(ly0, ly1, dtype=np.float32)[:, None] - line_y
